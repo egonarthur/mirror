@@ -13,6 +13,9 @@ public struct DestinationContext: Sendable, Hashable {
     /// Token of the marker found when the device was validated. When set, every job re-reads the
     /// marker before writing or deleting: `st_dev` and the mount path can be inherited by another device.
     public var markerToken: UUID?
+    /// Canonical path of the one folder a job may change (1.0.5). Nil only for device-level contexts (marker,
+    /// temporary files), whose area is the Mirror folder.
+    public var managedPath: String?
 
     public init(volumePath: String, rootPath: String, deviceID: Int32, caps: FileSystemCapabilities, markerToken: UUID? = nil) {
         self.volumePath = volumePath
@@ -24,7 +27,14 @@ public struct DestinationContext: Sendable, Hashable {
 
     public var internalDirectory: String { rootPath + "/" + DestinationGuard.internalDirName }
     public var temporaryDirectory: String { internalDirectory + "/tmp" }
-    public func folderRoot(_ destinationName: String) -> String { rootPath + "/" + destinationName }
+    /// Where this context may create, update, move and delete.
+    public var area: String { managedPath ?? rootPath }
+    /// Canonical mount point.
+    public var volumeRealPath: String { DestinationGuard.realPath(volumePath) ?? volumePath }
+    /// Absolute (not yet resolved) path of a destination relative to the volume root.
+    public func absolute(_ relative: String) -> String { volumeRealPath + "/" + relative }
+    /// The same device, restricted to one managed folder.
+    public func managing(_ path: String) -> DestinationContext { var c = self; c.managedPath = path; return c }
 }
 
 /// Last line of defence before any write or delete on the destination.
@@ -89,12 +99,42 @@ public enum DestinationGuard {
             throw guardFailure("other device at \(path)")
         }
         guard let real = realPath(path) else { throw SyncFailure.current(side: .destination, "realpath \(path)") }
-        guard real == ctx.rootPath || real.hasPrefix(ctx.rootPath + "/") else { throw guardFailure("\(path) resolves to \(real)") }
+        guard isAllowed(real, ctx) else { throw guardFailure("\(path) resolves to \(real), outside \(ctx.area)") }
+    }
+
+    /// Inside the context's area, or one of the device's internal directories (identity marker, temporary files).
+    static func isAllowed(_ real: String, _ ctx: DestinationContext) -> Bool {
+        let area = ctx.area
+        if real == area || real.hasPrefix(area + "/") { return true }
+        return real == ctx.internalDirectory || real == ctx.temporaryDirectory
+    }
+
+    /// A job's managed folder is on the volume, below its root, and is neither the Mirror folder (or one of
+    /// its ancestors) nor inside the internal directory: a mirror pass there would delete the device's identity.
+    public static func verifyManagedArea(_ ctx: DestinationContext) throws(SyncFailure) {
+        guard let m = ctx.managedPath else { return }
+        let vol = ctx.volumeRealPath
+        let k = { (p: String) in DestinationLayout.key(p) }
+        guard k(m).hasPrefix(k(vol) + "/") else { throw guardFailure("managed folder not below the volume root: \(m)") }
+        let root = k(ctx.rootPath), mk = k(m), internalK = k(ctx.internalDirectory)
+        if mk == root || root.hasPrefix(mk + "/") || mk == internalK || mk.hasPrefix(internalK + "/") {
+            throw guardFailure("managed folder overlaps the Mirror folder's internal area: \(m)")
+        }
+    }
+
+    /// Identity of a directory on the device ("inode:birthtime-ns"): changes when it is deleted and recreated.
+    public static func stamp(_ path: String) -> String? {
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR else { return nil }
+        let birth = Int64(st.st_birthtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_birthtimespec.tv_nsec)
+        return "\(st.st_ino):\(birth)"
     }
 
     /// `path` itself (not followed) must be on the destination device and its parent inside the root.
     public static func verifyItem(_ path: String, _ ctx: DestinationContext) throws(SyncFailure) {
         try verifyDirectory((path as NSString).deletingLastPathComponent, ctx)
+        // The managed folder itself is never an item to delete, move or change.
+        if let real = realPath(path), real == ctx.area { throw guardFailure("the managed folder itself: \(path)") }
         var st = stat()
         guard lstat(path, &st) == 0 else { throw SyncFailure.current(side: .destination, "lstat item \(path)") }
         guard st.st_dev == ctx.deviceID else { throw guardFailure("item on other device: \(path)") }
@@ -106,5 +146,95 @@ public enum DestinationGuard {
         guard let p = realpath(path, nil) else { return nil }
         defer { free(p) }
         return String(cString: p)
+    }
+}
+
+// MARK: - Managed folders (1.0.5)
+
+extension DestinationContext {
+    /// Where a folder's copy lives on this device (not yet resolved): legacy associations stay at
+    /// `<Mirror>/<destinationName>`; associations with an explicit destination are relative to the volume root.
+    public func destination(of folder: FolderMapping) -> String {
+        if let rel = folder.destinationPath { return volumeRealPath + "/" + rel }
+        return rootPath + "/" + folder.destinationName
+    }
+}
+
+public enum ManagedFolder {
+    /// Result of locating an association's folder on the device.
+    public enum Location: Sendable, Equatable {
+        /// Exists, is a real directory (not a link) whose parent chain has no links. Canonical path.
+        case ready(String)
+        /// Does not exist; its parent does (canonical path of the parent, name to create).
+        case missing(parent: String, name: String)
+        /// The parent folder chosen for the copy is gone (renamed or deleted on the device).
+        case parentMissing(String)
+        /// Something that is not a directory (file, link) occupies the name.
+        case notDirectory(String)
+    }
+
+    /// Never follows links and never accepts a path that leaves the volume.
+    public static func locate(_ ctx: DestinationContext, _ folder: FolderMapping) throws(SyncFailure) -> Location {
+        try locate(ctx, path: ctx.destination(of: folder))
+    }
+
+    public static func locate(_ ctx: DestinationContext, path target: String) throws(SyncFailure) -> Location {
+        let parent = (target as NSString).deletingLastPathComponent
+        let name = (target as NSString).lastPathComponent
+        var pst = stat()
+        guard lstat(parent, &pst) == 0 else {
+            let code = errno
+            if !DestinationGuard.isRootAlive(ctx) { throw DestinationGuard.lost("parent of \(target): errno \(code)") }
+            if code == ENOENT || code == ENOTDIR { return .parentMissing(parent) }
+            throw SyncFailure.from(errno: code, side: .destination, detail: "lstat \(parent)")
+        }
+        guard (pst.st_mode & S_IFMT) == S_IFDIR else { return .parentMissing(parent) }
+        guard pst.st_dev == ctx.deviceID else { throw DestinationGuard.lost("\(parent) is on another device") }
+        guard let realParent = DestinationGuard.realPath(parent) else {
+            throw SyncFailure.current(side: .destination, "realpath \(parent)")
+        }
+        let vol = ctx.volumeRealPath
+        // A link anywhere in the chain changes the resolved parent: refused, never followed.
+        guard realParent == vol || realParent.hasPrefix(vol + "/"),
+              DestinationLayout.key(realParent) == DestinationLayout.key(parent) else {
+            throw DestinationGuard.guardFailure("destination parent \(parent) resolves to \(realParent)")
+        }
+        var st = stat()
+        let path = realParent + "/" + name
+        guard lstat(path, &st) == 0 else {
+            let code = errno
+            if code == ENOENT { return .missing(parent: realParent, name: name) }
+            throw SyncFailure.from(errno: code, side: .destination, detail: "lstat \(path)")
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else { return .notDirectory(path) }
+        guard st.st_dev == ctx.deviceID else { throw DestinationGuard.lost("\(path) is on another device") }
+        // Case-insensitive volumes: the folder's real name may differ in case from the stored one.
+        guard let real = DestinationGuard.realPath(path), (real as NSString).deletingLastPathComponent == realParent else {
+            throw DestinationGuard.guardFailure("destination \(path) does not resolve below \(realParent)")
+        }
+        return .ready(real)
+    }
+
+    /// Creates the folder inside an existing, verified parent. Intermediate folders are never created.
+    public static func create(_ ctx: DestinationContext, parent: String, name: String) throws(SyncFailure) -> String {
+        try DestinationGuard.verifyIdentity(ctx)
+        let fd = open(parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw SyncFailure.current(side: .destination, "open \(parent)") }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, st.st_dev == ctx.deviceID else { throw DestinationGuard.lost("\(parent) is on another device") }
+        if mkdirat(fd, name, 0o755) != 0, errno != EEXIST {
+            throw SyncFailure.from(errno: errno, side: .destination, detail: "mkdir \(parent)/\(name)")
+        }
+        guard case .ready(let path) = try locate(ctx, path: parent + "/" + name) else {
+            throw DestinationGuard.guardFailure("created folder not found: \(parent)/\(name)")
+        }
+        return path
+    }
+
+    /// No content other than Finder's metadata.
+    public static func isEffectivelyEmpty(_ path: String) -> Bool? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else { return nil }
+        return names.allSatisfy { $0 == ".DS_Store" }
     }
 }

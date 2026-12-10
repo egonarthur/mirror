@@ -1,9 +1,9 @@
-# Roteiro de homologação física (M1–M14)
+# Roteiro de homologação física (M1–M16)
 
 Testes que só podem ser feitos com hardware real e uso prolongado. **Nenhum deles foi executado pelo
 desenvolvimento** — os resultados abaixo devem ser preenchidos por quem executar.
 
-Tempo estimado: ~1 h 30 min para M1–M8 e M10–M14; M9 dura 7 dias com uso normal.
+Tempo estimado: ~2 h para M1–M8 e M10–M16; M9 dura 7 dias com uso normal.
 
 ---
 
@@ -287,6 +287,52 @@ O macOS **pode** pedir de novo as permissões de pastas (assinatura *ad hoc*). R
 - o DMG mostrar algo além de Mirror e Aplicativos;
 - o app não abrir.
 
+## M15 — Destinos personalizados (1.0.5)
+
+**Use o dispositivo de teste, não o NVMe.**
+1. Antes de usar o Mirror, crie no dispositivo:
+   - `Pessoal/foto.txt` e `leia-me.txt` (arquivos seus);
+   - a pasta vazia `Backup`.
+2. Crie no Mac `~/MirrorTeste2` e `~/MirrorTeste3`, com alguns arquivos.
+3. **Adicionar pastas…** › `~/MirrorTeste2` › **Na raiz do dispositivo**. Confira o caminho exibido
+   (`/Volumes/TESTE/MirrorTeste2`) antes de clicar em **Espelhar**.
+4. **Adicionar pastas…** › `~/MirrorTeste3` › **Escolher outra pasta…** › `Backup`.
+5. Tente adicionar uma terceira pasta com **Escolher outra pasta…** › `Pessoal` › **Espelhar
+   diretamente nesta pasta**.
+
+**Esperado:**
+- os caminhos finais aparecem antes de qualquer cópia;
+- as cópias ficam em `/Volumes/TESTE/MirrorTeste2` e `/Volumes/TESTE/Backup/MirrorTeste3`;
+- no passo 5, o Mirror avisa que `Pessoal` já tem arquivos, sugere uma subpasta e não faz nada sem a
+  sua confirmação;
+- `Pessoal/foto.txt` e `leia-me.txt` continuam intactos;
+- a Visão geral mostra a barra de espaço: Mirror, outros e livre, com valores estimados.
+
+**Falha se:**
+- algo fora das pastas escolhidas for alterado;
+- a raiz inteira for tratada como espelho;
+- uma pasta com arquivos for usada sem confirmação.
+
+## M16 — Mudar o destino e remover (1.0.5)
+
+1. Menu de `MirrorTeste2` › **Alterar destino…** › **Dentro da pasta Mirror**. Confira os caminhos atual
+   e novo. Confirme.
+2. Aguarde **Tudo sincronizado**.
+3. Apague um arquivo em `~/MirrorTeste2`.
+4. Remova `MirrorTeste3` do monitoramento.
+5. Ejete o dispositivo, reconecte-o e reinicie o Mirror.
+
+**Esperado:**
+- a nova cópia fica em `Mirror/MirrorTeste2`;
+- a cópia antiga em `/Volumes/TESTE/MirrorTeste2` continua completa, inclusive o arquivo apagado no
+  passo 3 (deixou de ser atualizada);
+- `Backup/MirrorTeste3` continua no dispositivo;
+- depois de reconectar e reiniciar, os destinos continuam os mesmos.
+
+**Falha se:**
+- a cópia antiga for alterada, movida ou apagada;
+- um destino for esquecido após reconexão ou reinício.
+
 ---
 
 ## Registro de resultados
@@ -308,6 +354,8 @@ O macOS **pode** pedir de novo as permissões de pastas (assinatura *ad hoc*). R
 | M12 | | | |
 | M13 | | | |
 | M14 | | | |
+| M15 | | | |
+| M16 | | | |
 
 Ao terminar: remova `~/MirrorTeste` e a pasta do iCloud usada, se quiser; no dispositivo de teste, a
 pasta `Mirror` pode ser apagada pelo Finder.

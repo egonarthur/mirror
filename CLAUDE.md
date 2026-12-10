@@ -5,7 +5,7 @@ Leia `docs/architecture/ARCHITECTURE.md` antes de mudar qualquer coisa no motor.
 ## Regras inegociáveis
 - 100% offline. Nenhuma rede, telemetria, servidor, conta, nuvem, dependência externa.
 - Espelho **unidirecional** Mac → dispositivo. **Nunca** escrever, mover, apagar ou alterar permissões na origem.
-- Escrever somente dentro da raiz gerenciada (`<volume>/Mirror`). Toda operação de destino passa por `DestinationGuard`.
+- Escrever somente dentro da pasta de cada associação (escolhida pelo usuário; padrão `<volume>/Mirror/<nome>`) e da área de controle `<volume>/Mirror/.mirror`. Toda operação de destino passa por `DestinationGuard` com o contexto restrito da associação (`managedPath`). Nunca a raiz inteira, nunca pastas intermediárias, nunca seguir links, nunca adotar pasta com arquivos sem consentimento (ARCHITECTURE D22–D25).
 - **A indisponibilidade de um dispositivo ou diretório jamais é interpretada como ausência legítima de seus arquivos** (ARCHITECTURE §1). Falha de leitura, pasta indisponível, permissão negada, arquivo *dataless*, destino ejetado/desconectado/sem resposta **nunca** viram exclusão.
 - Ejeção: liberar o destino e aprovar sempre (`UnmountApproval`); nunca segurar o dispositivo.
 - Exclusões em massa passam pela barreira (`MassDeletionGuard`).

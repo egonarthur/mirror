@@ -87,6 +87,25 @@ struct SettingsView: View {
                     if let v = d.volume { LabeledContent("Formato", value: v.fileSystemDescription) }
                     if let uuid = d.volume?.uuid { LabeledContent("Identificador", value: uuid).font(.caption.monospaced()) }
                 }
+                if let d = model.snapshot.device {
+                    LabeledContent("Pasta padrão para novas cópias") {
+                        HStack {
+                            Text(defaultFolderLabel(d)).foregroundStyle(.secondary)
+                            Button("Alterar…") {
+                                guard let vol = d.volume?.path else { return }
+                                DeviceFolderPicker.pick(volumePath: vol, message: "Escolha ou crie a pasta onde as novas cópias serão criadas.") { rel in
+                                    if let rel { model.setDefaultFolder(rel) } else { NSSound.beep() }
+                                }
+                            }
+                            .disabled(!d.isConnected)
+                            if d.defaultFolder != d.rootName {
+                                Button("Usar \(d.rootName)") { model.setDefaultFolder(nil) }
+                            }
+                        }
+                    }
+                    Text("Cada pasta pode ter seu próprio destino (menu da pasta › Alterar destino…). O Mirror só altera as pastas espelhadas; o restante do dispositivo nunca é tocado.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 HStack {
                     Button("Trocar dispositivo…") { model.showDeviceSetup = true }
                     if model.snapshot.device != nil {
@@ -119,6 +138,11 @@ struct SettingsView: View {
             policy = model.service?.massDeletionPolicy() ?? .default
             DispatchQueue.main.async { loaded = true }
         }
+    }
+
+    private func defaultFolderLabel(_ d: DeviceSnapshot) -> String {
+        if d.defaultFolder == d.rootName { return "\(d.rootName) (recomendado)" }
+        return d.defaultFolder.isEmpty ? "Raiz do dispositivo" : d.defaultFolder
     }
 
     private func intervalLabel(_ m: Int) -> String {

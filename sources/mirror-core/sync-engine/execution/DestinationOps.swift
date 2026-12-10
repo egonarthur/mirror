@@ -358,7 +358,50 @@ public struct DestinationOps: Sendable {
         for e in listing.entries where e.name.hasSuffix(".partial") || e.name.hasSuffix(".link") {
             if unlink(ctx.temporaryDirectory + "/" + e.name) == 0 { removed += 1 }
         }
+        // Interrupted reuse of a previous copy (clone not yet moved into place): a directory of our own.
+        let clones = listing.entries.filter { $0.name.hasSuffix(".clone") && $0.kind == .directory }
+        if !clones.isEmpty {
+            let fd = open(ctx.temporaryDirectory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            if fd >= 0 {
+                defer { close(fd) }
+                for e in clones where (try? removeTree(parentFD: fd, name: e.name, path: ctx.temporaryDirectory, ctx: ctx)) != nil { removed += 1 }
+            }
+        }
         return removed
+    }
+
+    /// Removes a directory tree below an already opened (and verified) directory, without following links.
+    static func removeTree(parentFD: Int32, name: String, path: String, ctx: DestinationContext) throws {
+        let cfd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard cfd >= 0 else { throw SyncFailure.current(side: .destination, "openat \(path)/\(name)") }
+        defer { close(cfd) }
+        try removeContents(dirFD: cfd, path: path + "/" + name, deviceID: ctx.deviceID, progress: JobProgress(), cancel: CancellationToken())
+        if unlinkat(parentFD, name, AT_REMOVEDIR) != 0 { throw SyncFailure.current(side: .destination, "rmdir \(path)/\(name)") }
+    }
+
+    /// Reuses a previous copy on the same APFS device for a folder's new destination: the old copy is cloned
+    /// (no data written, it stays untouched) into the temporary area and then moved, atomically and without
+    /// replacing anything, to the new place. Returns the new directory's stamp, or nil (the ordinary copy
+    /// then starts from the Mac).
+    public static func clonePreviousCopy(_ ctx: DestinationContext, from old: String, to folder: FolderMapping) -> String? {
+        guard ctx.caps.type == "apfs",
+              (try? DestinationGuard.verifyIdentity(ctx)) != nil,
+              (try? DestinationGuard.verifyDirectory(ctx.temporaryDirectory, ctx)) != nil,
+              case .ready(let source)? = try? ManagedFolder.locate(ctx, path: old),
+              case .missing(let parent, let name)? = try? ManagedFolder.locate(ctx, folder) else { return nil }
+        let tmpName = UUID().uuidString + ".clone"
+        let tmp = ctx.temporaryDirectory + "/" + tmpName
+        guard clonefile(source, tmp, UInt32(CLONE_NOFOLLOW)) == 0 else { return nil }
+        let tfd = open(ctx.temporaryDirectory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let pfd = open(parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        defer { if tfd >= 0 { close(tfd) }; if pfd >= 0 { close(pfd) } }
+        var st = stat()
+        guard tfd >= 0, pfd >= 0, fstat(pfd, &st) == 0, st.st_dev == ctx.deviceID,
+              renameatx_np(tfd, tmpName, pfd, name, UInt32(RENAME_EXCL)) == 0 else {
+            if tfd >= 0 { try? removeTree(parentFD: tfd, name: tmpName, path: ctx.temporaryDirectory, ctx: ctx) }
+            return nil
+        }
+        return DestinationGuard.stamp(parent + "/" + name)
     }
 
     func cancelCheck() throws {

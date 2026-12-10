@@ -31,7 +31,7 @@ struct FoldersView: View {
                 } description: {
                     Text("Adicione as pastas do Mac que devem ser espelhadas no dispositivo externo.")
                 } actions: {
-                    Button("Adicionar pastas…") { FolderPicker.pick { model.addFolders($0) } }
+                    Button("Adicionar pastas…") { model.beginAddFolders() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.snapshot.device == nil)
                 }
@@ -48,7 +48,7 @@ struct FoldersView: View {
         .navigationTitle("Pastas")
         .toolbar {
             ToolbarItem {
-                Button { FolderPicker.pick { model.addFolders($0) } } label: { Label("Adicionar pastas", systemImage: "plus") }
+                Button { model.beginAddFolders() } label: { Label("Adicionar pastas", systemImage: "plus") }
                     .help("Adicionar pastas ao espelhamento")
                     .disabled(model.snapshot.device == nil)
             }
@@ -61,7 +61,7 @@ struct FoldersView: View {
                 removing = nil
             }
         } message: {
-            Text("A cópia que já está no dispositivo será mantida. Nada será apagado no Mac nem no dispositivo.")
+            Text("A cópia que já está no dispositivo será mantida em \(removing?.destinationPath ?? "seu lugar"). Nada será apagado no Mac nem no dispositivo.")
         }
     }
 }
@@ -175,6 +175,8 @@ private struct FolderRow: View {
         Button("Sincronizar agora") { model.syncNow(folder.id) }
         Button(folder.isPaused ? "Retomar monitoramento" : "Pausar monitoramento") { model.setFolderPaused(folder.id, !folder.isPaused) }
         Button("Itens ignorados…") { onExclusions() }
+        Button("Alterar destino…") { model.changingDestination = folder }
+            .disabled(model.snapshot.device?.isConnected != true)
         Divider()
         Button("Remover do monitoramento…", role: .destructive) { onRemove() }
     }

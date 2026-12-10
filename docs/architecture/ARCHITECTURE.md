@@ -160,20 +160,29 @@ rsync não oferece com garantia.
 | D18 | Instalação de cópia exige estabilidade antes e identidade igual depois, incluindo `ctime` (1.0.2) | A cópia "sem estabilidade" da 1.0.1 podia instalar um estado intermediário no lugar de uma cópia íntegra. `ctime` não pode ser restaurado por programas (AUDIT-3 C-03). |
 | D20 | Ejeção percebida antes da desmontagem, por qualquer meio (1.0.4) | `NSWorkspace.willUnmount` só é enviado pelo Finder, e depois do pedido; uma cópia em andamento mantinha o volume ocupado e a ejeção podia falhar ("disco em uso"; reproduzido com `diskutil unmount` em imagem de disco). O app registra uma aprovação de desmontagem no Disk Arbitration (`UnmountApproval`). Ao ser consultado, ele para de agendar, cancela a cópia, espera no máximo 5 s a fila de E/S ficar livre e **sempre aprova**: nunca segura o dispositivo. Estado "Dispositivo ejetado", sem erro. Nenhum processo ou agente adicional. |
 | D21 | Identidade reconferida imediatamente antes de cada substituição, movimento e exclusão (1.0.4) | D12 conferia o marcador no início de cada trabalho. Entre esse momento e uma operação, outro disco ligado na mesma porta pode herdar o mesmo `st_dev` e o mesmo caminho de montagem. Custo: uma leitura do marcador (poucos µs) por operação. Depois da conferência, o `rename` fica preso ao dispositivo verificado (temporário em outro disco falha com `EXDEV`) e a exclusão de diretórios usa descritores abertos nele. |
+| D22 | Destino por associação, cada uma confinada à sua própria pasta (1.0.5) | O usuário escolhe onde fica cada cópia: dentro de `Mirror/` (recomendado e padrão), na raiz do dispositivo (`/Volumes/SSD/Projetos`) ou em qualquer pasta, criada pelo seletor nativo. O destino é guardado **relativo à raiz do volume**, de modo que outro ponto de montagem não muda nada. Cada trabalho recebe um contexto restrito (`DestinationContext.managedPath`): a guarda aceita somente a pasta da associação e, para temporários e marcador, exatamente `Mirror/.mirror` e `Mirror/.mirror/tmp`. A própria pasta gerenciada nunca é item de exclusão ou movimento. Nunca: a raiz inteira, a pasta `Mirror` em si, `.mirror`, pastas ocultas ou de sistema, destinos sobrepostos (mesma pasta, uma dentro da outra, maiúsculas/minúsculas, NFC/NFD) ou caminhos com links. |
+| D23 | Identidade da pasta de destino (`destinationStamp` = inode + data de criação) (1.0.5) | Fora de `Mirror/`, a pasta da associação pode ser apagada e recriada, ou substituída por outra, pelo usuário. Uma pasta diferente com arquivos **nunca** é espelhada por cima: o trabalho para, nada é alterado e o usuário decide ("Usar esta pasta mesmo assim", com todas as exclusões retidas para confirmação, ou "Alterar destino…"). Pasta nova com arquivos alheios nunca é adotada sem consentimento explícito. Verificado (1.0.5): o inode de uma pasta é estável entre montagens em APFS e exFAT e muda quando ela é recriada. |
+| D24 | Área de controle fixa em `Mirror/.mirror` (1.0.5) | Marcador de identidade e temporários continuam na pasta `Mirror`, mesmo quando nenhuma cópia fica nela: identidade do dispositivo e `rename(2)` atômico (mesmo volume) inalterados. Migração da 1.0.4 é nula: os campos novos são opcionais, e associações antigas continuam em `Mirror/<nome>` sem mover, renomear ou recopiar nada. |
+| D25 | Mudança de destino preserva a cópia antiga (1.0.5) | A associação antiga é suspensa, o novo caminho validado, e a cópia anterior nunca é movida nem apagada: apenas deixa de ser atualizada. Em APFS, a cópia anterior pode ser reaproveitada por `clonefile(2)` (sem gravar dados; clone em `.mirror/tmp`, depois `renameatx_np(RENAME_EXCL)`), e a passada completa seguinte reconcilia. Em exFAT/FAT a nova cópia vem do Mac. |
 | D19 | Detecção dirigida por `ctime` + verificação de integridade por pasta, retomável por caminho (1.0.2) | Reescritas com mesmo tamanho e data são achadas na reconciliação seguinte sem ler arquivos inalterados; a verificação semanal continua como rede de proteção, inclusive em exFAT/FAT32 (AUDIT-3 C-06/C-07). Sem índice persistente de arquivos (D5 mantida). |
 
 ## 8. Estrutura no dispositivo
 
 ```
 /Volumes/<SSD>/
-└── Mirror/                      ← raiz gerenciada (única área onde o app escreve)
-    ├── .mirror/
-    │   ├── volume.json          ← token de identidade + manifesto das pastas
-    │   └── tmp/                 ← transferências em andamento
-    ├── Documentos/              ← espelho de ~/Documents (estrutura original)
-    └── Projetos/
+├── Mirror/
+│   ├── .mirror/                 ← área de controle (sempre aqui)
+│   │   ├── volume.json          ← token de identidade + manifesto das pastas e seus destinos
+│   │   └── tmp/                 ← transferências em andamento
+│   ├── Documentos/              ← espelho de ~/Documents (destino padrão)
+│   └── …
+├── Projetos/                    ← espelho na raiz (1.0.5, escolhido pelo usuário)
+├── Backup Mac/Fotos/            ← espelho numa pasta escolhida (1.0.5)
+└── (todo o resto)               ← nunca lido para exclusão, alterado nem removido
 ```
-Nada fora de `Mirror/` é lido para exclusão, alterado ou removido.
+O app escreve somente dentro das pastas das associações e em `Mirror/.mirror`. Criar a pasta de uma
+associação acrescenta uma entrada à pasta-mãe (que já precisa existir; pastas intermediárias nunca são
+criadas).
 
 ## 9. Estrutura de código
 

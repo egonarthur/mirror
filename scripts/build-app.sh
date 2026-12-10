@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 INSTALL=0
-VERSION="1.0.4"
+VERSION="1.0.5"
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;

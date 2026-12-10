@@ -44,7 +44,7 @@ final class Sandbox {
         (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) ?? false
     }
 
-    var mirror: String { ctx.folderRoot(folder.destinationName) }
+    var mirror: String { ctx.destination(of: folder) }
 
     @discardableResult
     func sync(_ scopes: [SyncScope] = [.full], policy: MassDeletionPolicy = .default, approved: Int = 0,

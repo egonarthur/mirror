@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.0.5 — 2026-12-10 (destinos personalizados)
+
+O Mirror passa a gerenciar cada pasta exatamente onde o usuário determinar, e somente ali. Diagnóstico,
+riscos e decisões em `docs/reports/AUDIT-5.md`.
+
+### Funcionalidades
+- **Escolha do destino ao adicionar pastas**:
+  - dentro da pasta `Mirror` (recomendado e padrão);
+  - na raiz do dispositivo (`/Volumes/SSD/Projetos`);
+  - em qualquer pasta escolhida ou criada pelo seletor nativo, numa subpasta ou diretamente nela.
+  O caminho final, o tamanho estimado e o espaço livre aparecem antes da primeira cópia.
+- **Pasta padrão** para novas cópias (Ajustes › Dispositivo de destino) e destino próprio por pasta.
+- **Alterar destino…** (menu da pasta):
+  - mostra o caminho atual, o novo e o espaço;
+  - a cópia anterior é preservada, nunca movida nem apagada;
+  - em APFS, a cópia anterior pode ser reaproveitada sem copiar de novo (`clonefile`).
+- **Espaço no dispositivo** na Visão geral: cópias do Mirror, outros arquivos e espaço livre, mais o
+  tamanho das pastas no Mac e o que falta copiar. Os valores estimados são marcados com ≈. Não há
+  varreduras extras: os números vêm das passadas completas.
+
+### Segurança
+- Cada trabalho só pode alterar a pasta da sua associação (`managedPath`), mais os temporários em
+  `Mirror/.mirror`. A pasta da associação em si nunca é apagada nem movida.
+- Destinos recusados ao configurar e de novo antes de cada trabalho:
+  - a raiz inteira, a pasta `Mirror` em si, `.mirror`, pastas ocultas ou de sistema;
+  - destinos iguais, contidos ou que contêm o de outra associação (sem distinção de maiúsculas, com
+    normalização Unicode);
+  - caminhos que passam por links;
+  - nomes que o formato não aceita (adaptados automaticamente no nome sugerido).
+- Pasta com arquivos nunca é adotada sem consentimento.
+  - O padrão é sugerir uma subpasta exclusiva.
+  - Com consentimento, toda exclusão nela espera confirmação.
+- Pasta de destino apagada e recriada, ou substituída, fora do app, com conteúdo: nada é feito nela até
+  o usuário decidir ("Usar esta pasta mesmo assim" ou "Alterar destino…").
+- Pastas intermediárias nunca são criadas: se a pasta-mãe sumir, a pasta da associação fica com o aviso
+  "pasta de destino não encontrada".
+- Com uma pasta padrão definida, adicionar pastas exige o dispositivo conectado. A cópia nunca vai para
+  outro lugar que não o escolhido.
+
+### Compatibilidade
+- Configurações e marcadores da 1.0.4 continuam válidos sem migração de arquivos: mesmas pastas, mesmos
+  caminhos, nenhuma renomeação nem nova cópia. Na primeira passada, a identidade da pasta existente é
+  apenas registrada.
+
+### Testes
+- 19 testes novos: 13 de regras e motor, 6 de serviço com imagens APFS/exFAT. Eles incluem a prova de que
+  nada fora das pastas autorizadas muda (impressão digital do dispositivo inteiro) e a atualização a
+  partir da 1.0.4.
+- Roteiro físico ampliado: M15 (destinos personalizados) e M16 (mudar destino e remover).
+
 ## 1.0.4 — 2026-12-10 (consolidação e distribuição)
 
 Nenhuma funcionalidade nova. Duas correções de segurança de dispositivo, mensagens de estado, instalador

@@ -82,7 +82,7 @@ private struct DecisionsSection: View {
                 }
             } else if snap.folders.isEmpty {
                 AttentionBanner(symbol: "folder.badge.plus", title: "Adicione pastas", message: "Escolha as pastas do Mac que serão espelhadas no dispositivo.", tint: .accentColor) {
-                    Button("Adicionar pastas…") { FolderPicker.pick { model.addFolders($0) } }.buttonStyle(.borderedProminent)
+                    Button("Adicionar pastas…") { model.beginAddFolders() }.buttonStyle(.borderedProminent)
                 }
             }
             if model.serviceUnresponsive {
@@ -103,6 +103,13 @@ private struct DecisionsSection: View {
                                 message: "\(Fmt.count(f.heldDeletion!.count)) itens deixariam de existir no espelho, uma quantidade fora do comum. Isso acontece quando muitos arquivos são apagados ou movidos para fora da pasta. Exemplos: \(f.heldDeletion!.examples.prefix(3).joined(separator: ", ")).") {
                     Button("Confirmar exclusões", role: .destructive) { model.confirmDeletions(f.id) }
                     Button("Manter cópias e pausar") { model.keepCopies(f.id) }
+                }
+            }
+            ForEach(snap.folders.filter(\.destinationReplaced)) { f in
+                AttentionBanner(title: "A pasta de destino de \(f.name) mudou",
+                                message: "\(f.destinationPath ?? "A pasta de destino") contém arquivos que não foram copiados pelo Mirror: ela foi substituída ou apagada e recriada fora do app. Por segurança, nada foi alterado nela. Você pode usá-la mesmo assim (nenhuma exclusão acontecerá sem sua confirmação) ou escolher outro destino.") {
+                    Button("Usar esta pasta mesmo assim") { model.useDestinationAnyway(f.id) }
+                    Button("Alterar destino…") { model.changingDestination = f }
                 }
             }
             ForEach(snap.folders.filter(\.sourceReplaced)) { f in
@@ -174,8 +181,12 @@ struct DeviceCard: View {
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background((device.isConnected ? Color.green : Color.secondary).opacity(0.12), in: Capsule())
                 }
-                if let v = device.volume, device.isConnected {
+                if let s = device.storage, device.isConnected {
+                    StorageBar(storage: s)
+                } else if let v = device.volume, device.isConnected {
                     CapacityBar(used: v.usedCapacity, total: v.totalCapacity)
+                }
+                if let v = device.volume, device.isConnected {
                     if let note = v.capabilities.limitationNote {
                         Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
                     }

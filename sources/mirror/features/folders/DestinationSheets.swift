@@ -1,0 +1,342 @@
+import SwiftUI
+import MirrorCore
+
+/// Native folder picker restricted to the destination device. Returns a path relative to the device root
+/// ("" = the root itself). The service validates the choice again before using it.
+enum DeviceFolderPicker {
+    @MainActor
+    static func pick(volumePath: String, message: String, _ completion: @escaping (String?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: volumePath, isDirectory: true)
+        panel.prompt = "Escolher"
+        panel.message = message
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            completion(relative(url.standardizedFileURL.path, to: volumePath))
+        }
+    }
+
+    /// nil when the chosen folder is not on the device.
+    static func relative(_ path: String, to volume: String) -> String? {
+        if path == volume { return "" }
+        guard path.hasPrefix(volume + "/") else { return nil }
+        return String(path.dropFirst(volume.count + 1))
+    }
+}
+
+/// Where to put copies: the Mirror folder (recommended), the device root, or a folder chosen by the user.
+enum DestinationOption: Hashable {
+    case mirror, root, custom(String)
+
+    init(base: String, rootName: String) {
+        self = base == rootName ? .mirror : base.isEmpty ? .root : .custom(base)
+    }
+
+    func base(rootName: String) -> String {
+        switch self {
+        case .mirror: return rootName
+        case .root: return ""
+        case .custom(let rel): return rel
+        }
+    }
+
+    var isCustom: Bool { if case .custom = self { return true }; return false }
+}
+
+/// The three choices plus "Escolher…" for another folder.
+private struct DestinationOptionPicker: View {
+    @Binding var option: DestinationOption
+    var rootName: String
+    var volumePath: String
+    var volumeName: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("", selection: $option) {
+                Text("Dentro da pasta \(rootName) (recomendado)").tag(DestinationOption.mirror)
+                Text("Na raiz de \(volumeName)").tag(DestinationOption.root)
+                if case .custom(let rel) = option {
+                    Text("Em \(volumeName)/\(rel)").tag(option)
+                }
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+            Button("Escolher outra pasta…") {
+                DeviceFolderPicker.pick(volumePath: volumePath, message: "Escolha ou crie a pasta do dispositivo que vai receber a cópia.") { rel in
+                    guard let rel else { NSSound.beep(); return }
+                    option = DestinationOption(base: rel, rootName: rootName)
+                }
+            }
+            .buttonStyle(.link)
+        }
+    }
+}
+
+/// One line per source: final path and what will happen there.
+struct PlanRow: View {
+    var plan: DestinationPlan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text((plan.sourcePath as NSString).lastPathComponent).font(.callout.weight(.medium))
+            if !plan.displayPath.isEmpty {
+                Label(plan.displayPath, systemImage: "externaldrive")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            }
+            Text(stateText).font(.caption).foregroundStyle(stateColor)
+        }
+    }
+
+    private var stateText: String {
+        switch plan.state {
+        case .willCreate: return "A pasta será criada."
+        case .empty: return "A pasta existe e está vazia."
+        case .previousCopy(let n): return "Contém uma cópia anterior desta mesma pasta (\(Fmt.count(n)) itens), que pode ser reaproveitada."
+        case .occupied(let n): return "Já contém \(Fmt.count(n)) itens que não foram copiados pelo Mirror."
+        case .invalid(let m): return m
+        }
+    }
+
+    private var stateColor: Color {
+        switch plan.state {
+        case .willCreate, .empty: return .secondary
+        case .previousCopy: return .orange
+        case .occupied, .invalid: return .red
+        }
+    }
+}
+
+/// Explains what using a folder that already has files means, and asks for consent.
+private struct ConsentToggle: View {
+    var plans: [DestinationPlan]
+    @Binding var accepted: Bool
+
+    var body: some View {
+        let occupied = plans.contains { if case .occupied = $0.state { return true }; return false }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(occupied
+                 ? "Usar uma pasta que já tem arquivos faz o Mirror tratá-la como espelho: arquivos dela que não existem na origem deixariam de existir. Por isso, nenhuma exclusão acontecerá sem a sua confirmação. O mais seguro é usar uma subpasta exclusiva."
+                 : "Reaproveitar a cópia anterior evita copiar tudo de novo. Itens que não existem mais no Mac serão removidos dela.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle(occupied ? "Entendo e quero usar esta pasta mesmo assim" : "Reaproveitar a cópia anterior", isOn: $accepted)
+        }
+    }
+}
+
+// MARK: - Adding folders
+
+struct AddFoldersSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var request: AppModel.AddRequest
+
+    @State private var option: DestinationOption = .mirror
+    @State private var direct = false
+    @State private var plans: [DestinationPlan] = []
+    @State private var planning = true
+    @State private var estimate: SourceEstimate?
+    @State private var accepted = false
+    @State private var loaded = false
+
+    private var device: DeviceSnapshot? { model.snapshot.device }
+    private var rootName: String { device?.rootName ?? "Mirror" }
+    private var choice: DestinationChoice { DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom) }
+    private var needsConsent: Bool { plans.contains(where: \.needsConsent) }
+    private var canConfirm: Bool {
+        !planning && !plans.isEmpty && plans.allSatisfy { $0.problem == nil } && (!needsConsent || accepted)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(request.paths.count == 1 ? "Onde espelhar esta pasta?" : "Onde espelhar estas \(request.paths.count) pastas?")
+                .font(.title3.weight(.semibold))
+
+            if let device, let vol = device.volume {
+                DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name)
+                if option.isCustom && request.paths.count == 1 {
+                    Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct)
+                        .font(.callout)
+                }
+            }
+
+            Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Destino final").font(.headline)
+                if planning {
+                    ProgressView().controlSize(.small)
+                } else {
+                    ForEach(plans) { plan in
+                        PlanRow(plan: plan)
+                        if let suggestion = plan.suggestion {
+                            Button("Usar uma subpasta exclusiva, preservando os arquivos existentes") {
+                                direct = suggestion.direct
+                                accepted = false
+                            }
+                            .buttonStyle(.link).font(.caption)
+                        }
+                    }
+                }
+                if needsConsent { ConsentToggle(plans: plans, accepted: $accepted) }
+            }
+
+            SpaceLine(estimate: estimate, free: device?.volume?.availableCapacity)
+
+            HStack {
+                Spacer()
+                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Espelhar") {
+                    model.addFolders(request.paths.map { FolderRequest(path: $0, choice: choice, acceptExisting: accepted) })
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canConfirm)
+            }
+        }
+        .padding(24)
+        .frame(width: 520)
+        .onAppear {
+            option = DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
+            loaded = true
+            replan()
+            model.estimateSources(request.paths) { estimate = $0 }
+        }
+        .onChange(of: option) { _, _ in if !option.isCustom { direct = false }; replan() }
+        .onChange(of: direct) { _, _ in replan() }
+    }
+
+    private func replan() {
+        guard loaded else { return }
+        planning = true
+        accepted = false
+        let wanted = choice
+        model.planDestinations(request.paths, wanted) { result in
+            guard wanted == choice else { return } // a newer choice is being planned
+            plans = result
+            planning = false
+        }
+    }
+}
+
+/// Estimated size against free space. Always labeled as an estimate.
+private struct SpaceLine: View {
+    var estimate: SourceEstimate?
+    var free: Int64?
+    var reusing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let e = estimate {
+                let size = Fmt.bytes(e.bytes) + (e.complete ? "" : " ou mais")
+                Text("Tamanho estimado: \(size) em \(Fmt.count(e.files)) arquivos\(free.map { " · Livre no dispositivo: \(Fmt.bytes($0))" } ?? "")")
+                if let free, e.bytes > free, !reusing {
+                    Label("O espaço livre parece insuficiente para a primeira cópia.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            } else {
+                Text("Calculando o tamanho…")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+    }
+}
+
+// MARK: - Changing a destination
+
+struct ChangeDestinationSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var folder: FolderSnapshot
+
+    @State private var option: DestinationOption = .mirror
+    @State private var direct = false
+    @State private var plan: DestinationChangePlan?
+    @State private var planning = true
+    @State private var accepted = false
+    @State private var reuse = true
+    @State private var error: String?
+    @State private var loaded = false
+
+    private var device: DeviceSnapshot? { model.snapshot.device }
+    private var rootName: String { device?.rootName ?? "Mirror" }
+    private var choice: DestinationChoice { DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom) }
+    private var canConfirm: Bool {
+        guard let p = plan?.plan, !planning else { return false }
+        return p.problem == nil && (!p.needsConsent || accepted)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Alterar o destino de \(folder.name)").font(.title3.weight(.semibold))
+            if let device, let vol = device.volume {
+                DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name)
+                if option.isCustom {
+                    Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct).font(.callout)
+                }
+            }
+            Divider()
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    Text("Atual").foregroundStyle(.secondary)
+                    Text(plan?.oldDisplayPath ?? folder.destinationPath ?? "—").textSelection(.enabled)
+                }
+                GridRow {
+                    Text("Novo").foregroundStyle(.secondary)
+                    if planning { ProgressView().controlSize(.small) } else if let p = plan { PlanRow(plan: p.plan) }
+                }
+            }
+            .font(.callout)
+            if let p = plan?.plan, p.needsConsent { ConsentToggle(plans: [p], accepted: $accepted) }
+            if let p = plan, p.canReuseCopy {
+                Toggle("Reaproveitar a cópia atual (no mesmo dispositivo, sem copiar tudo de novo)", isOn: $reuse).font(.callout)
+            }
+            Text("A cópia atual será mantida onde está: nada nela será movido nem apagado. O Mirror apenas deixa de atualizá-la.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let p = plan {
+                SpaceLine(estimate: SourceEstimate(files: folder.fileCount, bytes: p.sourceBytes, complete: true),
+                          free: p.freeBytes, reusing: p.canReuseCopy && reuse)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Mudar destino") {
+                    model.changeDestination(folder.id, choice, acceptExisting: accepted, reuseCopy: reuse && plan?.canReuseCopy == true) { e in
+                        if let e { error = e } else { dismiss() }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canConfirm)
+            }
+        }
+        .padding(24)
+        .frame(width: 540)
+        .onAppear {
+            option = DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
+            loaded = true
+            replan()
+        }
+        .onChange(of: option) { _, _ in if !option.isCustom { direct = false }; replan() }
+        .onChange(of: direct) { _, _ in replan() }
+    }
+
+    private func replan() {
+        guard loaded else { return }
+        planning = true
+        accepted = false
+        error = nil
+        let wanted = choice
+        model.planDestinationChange(folder.id, wanted) { result in
+            guard wanted == choice else { return }
+            plan = result
+            if result == nil { error = "Conecte o dispositivo de destino para mudar onde a cópia fica." }
+            planning = false
+        }
+    }
+}

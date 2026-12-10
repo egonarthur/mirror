@@ -13,12 +13,25 @@ espelho > disponibilidade > velocidade**.
 
 ## 2. Destino confinado
 
-- O app só escreve em `<volume>/<raiz gerenciada>/` (padrão `Mirror/`).
+- O app só escreve na pasta de cada associação e na área de controle `Mirror/.mirror` (1.0.5).
+  Por padrão as pastas ficam em `Mirror/<nome>`; o usuário pode escolher a raiz do dispositivo ou
+  outra pasta. Cada trabalho usa um contexto restrito à sua própria pasta (`managedPath`): mesmo um
+  erro de planejamento não alcança outra associação nem arquivos do usuário.
+- Destinos recusados: a raiz inteira, a pasta `Mirror` em si, `.mirror`, pastas ocultas ou de sistema,
+  destino igual, dentro ou contendo o de outra associação (comparação sem maiúsculas e com
+  normalização Unicode), caminho que passe por link, nome que o formato não aceita. Conferido ao
+  configurar e de novo no início de cada trabalho (`ManagedFolder.locate`, `verifyManagedArea`).
+- Pasta de destino com arquivos: nunca adotada sem consentimento. Por padrão sugere-se uma subpasta
+  exclusiva. Com consentimento, a associação entra em revisão: **toda** exclusão nela espera
+  confirmação.
+- Pasta de destino substituída fora do app (identidade `inode:criação` diferente, com conteúdo): nada é
+  feito nela até o usuário decidir.
 - `DestinationGuard`, **antes de cada operação**:
   - `lstat` do diretório pai → `st_dev` == dispositivo validado no momento da montagem
     (impede escrever no disco interno caso `/Volumes/SSD` deixe de ser um ponto de montagem);
-  - `realpath` do pai começa com `realpath` da raiz gerenciada (impede escapes por links simbólicos
-    criados manualmente no destino);
+  - `realpath` do pai começa com `realpath` da pasta da associação (impede escapes por links
+    simbólicos criados manualmente no destino); a própria pasta da associação nunca é apagada nem
+    movida;
   - nunca cria a raiz do volume nem o ponto de montagem; diretórios são criados com `mkdir` simples,
     um nível por vez, sob pai já verificado.
 - Links simbólicos são copiados como links (não seguidos). No destino, um link encontrado onde
@@ -26,7 +39,8 @@ espelho > disponibilidade > velocidade**.
 - A raiz gerenciada só é adotada se contiver `.mirror/volume.json` com o token deste app. Uma pasta
   `Mirror` alheia nunca é adotada; o app usa outro nome (`Mirror 2`).
 - Pasta de espelho existente e não registrada **nunca** é adotada sem consentimento explícito.
-- Remover uma pasta da lista **não** apaga sua cópia.
+- Remover uma pasta da lista **não** apaga sua cópia. Mudar o destino **não** move nem apaga a cópia
+  anterior.
 
 ## 3. Identidade do dispositivo
 

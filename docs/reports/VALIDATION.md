@@ -1,5 +1,50 @@
 # Relatório de validação
 
+## Versão 1.0.5 — destinos personalizados (2026-12-10)
+
+Detalhes: [AUDIT-5.md](AUDIT-5.md).
+
+### Executado de fato
+
+- **Compilação:** release e testes (Swift 6 estrito), zero avisos e zero erros.
+- **Bateria completa** `scripts/test.sh --disk` (última execução, sobre o código do DMG):
+  - `Test run with 126 tests in 17 suites passed`;
+  - **122 aprovados, 4 pulados por desenho** (resistência e 3 benchmarks, que só rodam quando
+    pedidos), **0 falhas**.
+- **19 testes novos**, todos aprovados:
+  - 13 de regras e motor (diretórios temporários);
+  - 6 de serviço com imagens `hdiutil` APFS/exFAT descartáveis montadas com `-nobrowse`.
+  Eles cobrem:
+  - raiz, pasta escolhida e Mirror ao mesmo tempo;
+  - várias associações;
+  - pasta ocupada, duplicados, sobreposições, maiúsculas e NFC/NFD;
+  - mudança de destino com e sem reaproveitamento, cópia antiga idêntica byte a byte;
+  - remoção que preserva os arquivos;
+  - desconexão no meio de uma cópia de 300 MB e remontagem em outro caminho;
+  - dispositivo errado com o mesmo nome, intocado;
+  - links e escapes;
+  - exclusões legítimas, falhas de leitura e exclusões em massa;
+  - dispositivo cheio;
+  - atualização a partir da 1.0.4 (nenhum arquivo regravado: inodes e conteúdo iguais).
+- **Prova de que nada fora das pastas autorizadas muda:**
+  - impressão digital (tipo, tamanho, data, flags, SHA-256) de todo o volume, exceto as pastas
+    gerenciadas e `Mirror/.mirror`, antes e depois;
+  - nas pastas-mães, só a data e o tamanho da entrada são ignorados.
+- **Isolamento conferido ao final:**
+  - nenhuma imagem de teste montada (a única montada é `dist/Mirror-1.0.4.dmg`, aberta fora dos testes);
+  - nenhum `mirror-*` no diretório temporário;
+  - nenhum arquivo novo em `~/Library/Preferences`;
+  - nenhum uso de `/Volumes/NVMe`, de arquivos pessoais ou da configuração real.
+- **Entregáveis:** `build/Mirror.app` 1.0.5 e `dist/Mirror-1.0.5.dmg`, verificados pelo
+  `make-dmg.sh` (assinatura, arm64, conteúdo, CDHash igual ao do app).
+  - SHA-256 `20f4bc4fba3caf0d30911523ab54ed3aee3bf7a766714761a31006dce14cc358`.
+  - O app **não** foi instalado.
+
+### NÃO executado
+- Roteiros físicos M15 e M16, nem os anteriores (M1–M14), em dispositivo real.
+- Interface: compilada, mas as telas novas (adicionar, alterar destino, barra de espaço, pasta padrão)
+  não foram abertas nem clicadas nesta validação.
+
 ## Versão 1.0.4 — consolidação e distribuição (2026-12-10)
 
 Detalhes das verificações: [AUDIT-4.md](AUDIT-4.md).

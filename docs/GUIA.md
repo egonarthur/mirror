@@ -35,16 +35,48 @@ clique em **Abrir Mesmo Assim**.
 2. Na janela **Escolha o dispositivo de destino**, selecione-o e clique em **Usar este dispositivo**.
    Depois, isso fica em **Ajustes › Dispositivo de destino**.
 
-O Mirror cria no dispositivo uma pasta chamada **Mirror** e só grava dentro dela. Todo o resto do
-dispositivo é seu e nunca é tocado.
+O Mirror cria no dispositivo uma pasta chamada **Mirror**, onde guarda a identificação do dispositivo
+e, por padrão, as cópias. Ele só altera as pastas que você autorizar, exatamente onde você escolher.
+Todo o resto do dispositivo é seu e nunca é tocado.
 
 O dispositivo é reconhecido pela identidade interna dele, e não pelo nome. Um outro disco com o mesmo
 nome é ignorado, e renomear o seu não atrapalha.
 
 ## 4. Selecionar as pastas
 
-**Pastas › Adicionar pastas…** e escolha uma ou mais pastas. A primeira cópia começa sozinha; o tempo
-depende do volume de dados. Depois disso, só as alterações são copiadas, em poucos segundos.
+**Pastas › Adicionar pastas…** e escolha uma ou mais pastas. Em seguida, escolha onde as cópias ficam
+no dispositivo:
+
+- **Dentro da pasta Mirror** (recomendado): `/Volumes/SSD/Mirror/Projetos`.
+- **Na raiz do dispositivo**: `/Volumes/SSD/Projetos`.
+- **Escolher outra pasta…**: qualquer pasta do dispositivo, que você também pode criar ali mesmo. A
+  cópia fica numa subpasta com o nome da pasta do Mac, ou, se você marcar **Espelhar diretamente nesta
+  pasta**, na própria pasta escolhida.
+
+O caminho final de cada cópia, o tamanho estimado e o espaço livre aparecem antes de qualquer cópia.
+
+- Se a pasta escolhida já tiver arquivos seus, o Mirror não a usa e sugere uma subpasta exclusiva.
+- Se você confirmar que quer usá-la mesmo assim, nenhum arquivo dela é apagado sem a sua confirmação.
+- Pastas que se sobrepõem à de outra cópia são recusadas.
+
+A primeira cópia começa sozinha; o tempo depende do volume de dados. Depois disso, só as alterações são
+copiadas, em poucos segundos.
+
+**Mudar o destino depois:** menu da pasta (**⋯**) › **Alterar destino…**.
+
+- A tela mostra o caminho atual e o novo, e o espaço necessário.
+- A cópia antiga **fica onde está**; o Mirror só deixa de atualizá-la. Apague-a pelo Finder se não
+  precisar mais dela.
+- Em SSD formatado em APFS, a cópia atual pode ser reaproveitada sem copiar tudo de novo.
+
+**Pasta padrão:** em **Ajustes › Dispositivo de destino**, escolha onde as novas cópias são criadas.
+
+**Se a pasta de destino for apagada e recriada, ou trocada por outra, fora do Mirror:** o app não mexe
+nela e pergunta o que fazer: usar a pasta mesmo assim (as exclusões esperam a sua confirmação) ou
+escolher outro destino.
+
+**Espaço:** a Visão geral mostra o espaço das cópias do Mirror, dos outros arquivos e o espaço livre.
+Os valores marcados com ≈ são estimados a partir das últimas sincronizações.
 
 ## 5. Conceder permissões
 

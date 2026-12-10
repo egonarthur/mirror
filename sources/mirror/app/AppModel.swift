@@ -33,6 +33,10 @@ final class AppModel {
     var showDeviceSetup = false
     var startupError: String?
     var adoptionRequest: AdoptionRequest?
+    /// Sources chosen in the folder picker, waiting for the user to choose where their copies go.
+    var addRequest: AddRequest?
+    /// Folder whose destination the user is changing.
+    var changingDestination: FolderSnapshot?
     var alertMessage: String?
     /// No status from the service for too long: shown instead of a possibly stale "all good".
     var serviceUnresponsive = false
@@ -41,6 +45,11 @@ final class AppModel {
     private var livenessTimer: Timer?
     /// The service publishes at least every 30 s (health tick); silence beyond this means it is stuck.
     static let livenessTimeout: TimeInterval = 180
+
+    struct AddRequest: Identifiable {
+        let id = UUID()
+        var paths: [String]
+    }
 
     struct AdoptionRequest: Identifiable {
         var id: String { path }
@@ -161,6 +170,50 @@ final class AppModel {
 
     func forgetDestination() { service?.forgetDestination() }
 
+    /// Folder picker, then the destination sheet.
+    func beginAddFolders() {
+        FolderPicker.pick { urls in
+            guard !urls.isEmpty else { return }
+            if self.snapshot.device?.isConnected == true {
+                self.addRequest = AddRequest(paths: urls.map(\.path))
+            } else {
+                self.addFolders(urls) // no device to choose a place on: the device's default folder
+            }
+        }
+    }
+
+    func planDestinations(_ paths: [String], _ choice: DestinationChoice, _ done: @escaping @MainActor ([DestinationPlan]) -> Void) {
+        service?.planDestinations(paths, choice: choice) { plans in Task { @MainActor in done(plans) } }
+    }
+
+    func estimateSources(_ paths: [String], _ done: @escaping @MainActor (SourceEstimate) -> Void) {
+        service?.estimateSources(paths) { e in Task { @MainActor in done(e) } }
+    }
+
+    func addFolders(_ requests: [FolderRequest]) {
+        service?.addFolders(requests) { results in
+            Task { @MainActor in self.handle(results) }
+        }
+    }
+
+    func planDestinationChange(_ id: UUID, _ choice: DestinationChoice, _ done: @escaping @MainActor (DestinationChangePlan?) -> Void) {
+        service?.planDestinationChange(id, choice: choice) { plan in Task { @MainActor in done(plan) } }
+    }
+
+    func changeDestination(_ id: UUID, _ choice: DestinationChoice, acceptExisting: Bool, reuseCopy: Bool, _ done: @escaping @MainActor (String?) -> Void) {
+        service?.changeDestination(id, choice: choice, acceptExisting: acceptExisting, reuseCopy: reuseCopy) { error in
+            Task { @MainActor in done(error) }
+        }
+    }
+
+    func useDestinationAnyway(_ id: UUID) { service?.useDestinationAnyway(id) }
+
+    func setDefaultFolder(_ rel: String?) {
+        service?.setDefaultFolder(rel) { error in
+            Task { @MainActor in if let error { self.alertMessage = error } }
+        }
+    }
+
     func addFolders(_ urls: [URL]) {
         service?.addFolders(urls.map(\.path)) { results in
             Task { @MainActor in self.handle(results) }
@@ -182,6 +235,8 @@ final class AppModel {
             case .rejected(let path, let reason): rejected.append("\((path as NSString).lastPathComponent): \(reason)")
             case .needsAdoptionConsent(let path, let name, let count):
                 adoptionRequest = AdoptionRequest(path: path, existingName: name, itemCount: count)
+            case .needsDestinationConsent(let plan):
+                rejected.append("\((plan.sourcePath as NSString).lastPathComponent): a pasta \(plan.displayPath) já tem arquivos.")
             }
         }
         if !rejected.isEmpty { alertMessage = rejected.joined(separator: "\n") }

@@ -15,8 +15,9 @@ final class DiskImage {
         try attach()
     }
 
-    func attach() throws {
-        let out = try Self.run(["attach", imagePath, "-nobrowse", "-plist"])
+    /// `mountPoint`: attach somewhere else than /Volumes/<name> (a different mount path for the same device).
+    func attach(at mountPoint: String? = nil) throws {
+        let out = try Self.run(["attach", imagePath, "-nobrowse", "-plist"] + (mountPoint.map { ["-mountpoint", $0] } ?? []))
         guard let plist = try PropertyListSerialization.propertyList(from: out, format: nil) as? [String: Any],
               let entities = plist["system-entities"] as? [[String: Any]],
               let mp = entities.compactMap({ $0["mount-point"] as? String }).first else {

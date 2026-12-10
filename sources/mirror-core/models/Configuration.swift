@@ -8,8 +8,14 @@ public struct FolderMapping: Codable, Sendable, Identifiable, Hashable {
     /// Inode of the source root when it was added. Used to detect a folder that was
     /// deleted and replaced by a different one with the same path.
     public var sourceInode: UInt64
-    /// Directory name under the managed root on the device.
+    /// Name of the folder on the device (last component of its destination).
     public var destinationName: String
+    /// Destination relative to the volume root, e.g. "Backup Mac/Projetos" (1.0.5). Absent in configurations
+    /// written by 1.0.4 and earlier: those folders live at `<rootName>/<destinationName>`, exactly as before.
+    public var destinationPath: String?
+    /// Identity of the managed folder on the device when the app created or adopted it ("inode:birthtime-ns").
+    /// A folder found with another identity was replaced outside the app: nothing is changed in it (1.0.5).
+    public var destinationStamp: String?
     /// User-defined exclusion patterns (glob). See `ExclusionMatcher`.
     public var exclusions: [String]
     public var isPaused: Bool
@@ -28,6 +34,13 @@ public struct FolderMapping: Codable, Sendable, Identifiable, Hashable {
     }
 
     public var displayName: String { (sourcePath as NSString).lastPathComponent }
+    /// The destination as shown in messages: relative to the device for explicit destinations, the folder's name otherwise.
+    public var relativeDestinationForDisplay: String { destinationPath ?? destinationName }
+
+    /// Destination of this folder relative to the volume root.
+    public func relativeDestination(rootName: String) -> String {
+        destinationPath ?? (rootName + "/" + destinationName)
+    }
 }
 
 /// The configured destination device. Identity = volume UUID + random token stored on the device.
@@ -37,8 +50,15 @@ public struct DestinationConfig: Codable, Sendable, Hashable {
     public var volumeName: String
     public var totalCapacity: Int64
     public var fileSystem: String
-    /// Name of the managed root directory at the top of the volume (normally "Mirror").
+    /// Name of the Mirror folder at the top of the volume (normally "Mirror"). It holds the device's identity
+    /// and temporary files (`.mirror/`) and is the default place for mirrored folders.
     public var rootName: String
+    /// Where new folders are mirrored by default, relative to the volume root ("" = root of the device).
+    /// Absent (1.0.4 and earlier, or never changed) = inside `rootName` (1.0.5).
+    public var defaultFolder: String?
+
+    /// Default parent for new folders, relative to the volume root.
+    public var defaultBase: String { defaultFolder ?? rootName }
 
     public init(volumeUUID: String?, token: UUID, volumeName: String, totalCapacity: Int64,
                 fileSystem: String, rootName: String) {
@@ -105,6 +125,21 @@ public struct VolumeMarker: Codable, Sendable, Hashable {
         public var id: UUID
         public var destinationName: String
         public var sourcePath: String
+        /// Destination relative to the volume root (1.0.5). Absent = `<rootName>/<destinationName>`.
+        public var destinationPath: String?
+        /// Identity of the folder's directory on this device (1.0.5), so that a configuration moved to another
+        /// device and back still recognizes it.
+        public var destinationStamp: String?
+
+        public init(id: UUID, destinationName: String, sourcePath: String, destinationPath: String? = nil, destinationStamp: String? = nil) {
+            self.id = id
+            self.destinationName = destinationName
+            self.sourcePath = sourcePath
+            self.destinationPath = destinationPath
+            self.destinationStamp = destinationStamp
+        }
+
+        public func relativeDestination(rootName: String) -> String { destinationPath ?? (rootName + "/" + destinationName) }
     }
     public var app: String
     public var formatVersion: Int

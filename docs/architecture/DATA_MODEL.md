@@ -13,12 +13,15 @@ Gravação atômica (arquivo temporário + `rename`). Versionado (`version`).
     "volumeName": "NVMe",                // só exibição
     "totalCapacity": 512110190592,
     "fileSystem": "apfs",
-    "rootName": "Mirror"
+    "rootName": "Mirror",
+    "defaultFolder": "Backup Mac"          // 1.0.5, opcional: pasta padrão das novas cópias ("" = raiz)
   },
   "folders": [{
     "id": "UUID", "sourcePath": "/Users/u/Documents", "sourceInode": 1234,
     "destinationName": "Documents", "exclusions": ["node_modules", "*.tmp"],
-    "isPaused": false, "addedAt": "2026-12-09T…"
+    "isPaused": false, "addedAt": "2026-12-09T…",
+    "destinationPath": "Backup Mac/Documents", // 1.0.5, opcional: relativo à raiz do volume
+    "destinationStamp": "1234:1765…"           // 1.0.5, opcional: inode:criação(ns) da pasta de destino
   }],
   "massDeletion": { "enabled": true, "maxFiles": 1000, "maxFraction": 0.5 },
   "foldersUnderReview": ["UUID"]         // 1.0.2, opcional — ver abaixo
@@ -38,7 +41,20 @@ sem destino configurado não há sincronização).
 { "app": "Mirror", "formatVersion": 1, "token": "6F1C…", "createdAt": "…",
   "folders": [{ "id": "UUID", "destinationName": "Documents", "sourcePath": "/Users/u/Documents" }] }
 ```
-Permite reconhecer o espelho após reinstalação (oferece reutilizar, com consentimento).
+Permite reconhecer o espelho após reinstalação (oferece reutilizar, com consentimento). Desde a 1.0.5
+cada entrada pode ter `destinationPath` e `destinationStamp` (mesmos significados da configuração), para
+que um dispositivo usado de novo depois de outro reconheça os destinos escolhidos.
+
+### Compatibilidade com a 1.0.4
+Sem `destinationPath`, a pasta fica em `<rootName>/<destinationName>`, exatamente como antes. Uma pasta
+criada um nível dentro de `Mirror` continua gravada nesse formato antigo. Nenhum arquivo é movido,
+renomeado ou recopiado na atualização. Na primeira passada, a identidade da pasta existente é apenas
+registrada.
+
+### Tabela `meta`, chaves de espaço (1.0.5)
+`storage.allocated.<id>`: espaço estimado da cópia (tamanhos arredondados à unidade de alocação do
+dispositivo), da última passada completa sem falhas. `storage.estimate.<id>`: tamanho estimado da
+origem, calculado ao adicionar. Nenhuma varredura extra.
 
 ## Preferências — UserDefaults
 

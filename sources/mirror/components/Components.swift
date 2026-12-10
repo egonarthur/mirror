@@ -131,6 +131,51 @@ struct CapacityBar: View {
     }
 }
 
+/// Device space: Mirror copies, other files, free. Mirror's share comes from the last complete passes
+/// (no scans), so it is labeled as an estimate.
+struct StorageBar: View {
+    var storage: StorageSummary
+
+    private func fraction(_ v: Int64) -> CGFloat { storage.capacity > 0 ? CGFloat(max(0, v)) / CGFloat(storage.capacity) : 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    Rectangle().fill(Color.accentColor.gradient).frame(width: geo.size.width * fraction(storage.managedEstimate))
+                    Rectangle().fill(Color.secondary.opacity(0.45)).frame(width: geo.size.width * fraction(storage.otherEstimate))
+                    Rectangle().fill(.quaternary)
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 8)
+            HStack(spacing: 14) {
+                legend(.accentColor, "Mirror ≈ \(Fmt.bytes(storage.managedEstimate))")
+                legend(.secondary.opacity(0.45), "Outros ≈ \(Fmt.bytes(storage.otherEstimate))")
+                legend(Color.secondary.opacity(0.15), "Livre \(Fmt.bytes(storage.free)) de \(Fmt.bytes(storage.capacity))")
+            }
+            Text(detail)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        var parts = ["Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes))"]
+        if storage.pendingEstimate > 0 { parts.append("ainda a copiar ≈ \(Fmt.bytes(storage.pendingEstimate))") }
+        return parts.joined(separator: " · ") + " (valores com ≈ são estimados)"
+    }
+
+    private func legend(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text)
+        }
+    }
+}
+
 /// Rounded container used across screens.
 struct Card<Content: View>: View {
     var title: String?

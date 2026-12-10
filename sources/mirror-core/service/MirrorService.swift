@@ -58,6 +58,10 @@ public final class MirrorService: @unchecked Sendable {
         var verified = false
         /// Asked to verify its content (integrity audit) in the current round.
         var auditRequested = false
+        /// The destination directory was replaced by another one holding files: nothing is done until the user decides.
+        var destinationReplaced = false
+        /// Previous copy to reuse (APFS clone) by the next full pass after the destination changed.
+        var cloneFrom: String?
     }
 
     private enum JobKind { case sync(scopes: [SyncScope], full: Bool), audit }
@@ -315,10 +319,20 @@ public final class MirrorService: @unchecked Sendable {
                         var s = store.stats(folderID: f.id)
                         s.initialDone = false
                         store.saveStats(folderID: f.id, s)
-                        // Reuse names already registered on this device for the same folders.
-                        if let entry = marker.folders.first(where: { $0.id == f.id }), let i = config.folders.firstIndex(where: { $0.id == f.id }) {
+                        guard let i = config.folders.firstIndex(where: { $0.id == f.id }) else { continue }
+                        // Reuse the places already registered on this device for the same folders. A folder never
+                        // registered there goes to the new device's Mirror folder: a custom place chosen on another
+                        // device means nothing here.
+                        if let entry = marker.folders.first(where: { $0.id == f.id }) {
                             config.folders[i].destinationName = entry.destinationName
+                            config.folders[i].destinationPath = entry.destinationPath
+                            config.folders[i].destinationStamp = entry.destinationStamp
+                        } else {
+                            config.folders[i].destinationPath = nil
+                            config.folders[i].destinationStamp = nil
                         }
+                        runtime[f.id]?.cloneFrom = nil
+                        runtime[f.id]?.destinationReplaced = false
                     }
                 }
                 try saveConfig()
@@ -375,6 +389,14 @@ public final class MirrorService: @unchecked Sendable {
     public func addFolders(_ paths: [String], completion: @escaping @Sendable ([AddFolderResult]) -> Void) {
         control.async { [self] in
             var results: [AddFolderResult] = []
+            // A default folder other than Mirror is honored only with the device present (it is validated there);
+            // the copy is never put somewhere else than the user chose.
+            if config.destination?.defaultFolder != nil {
+                results = addRequests(paths.map { FolderRequest(path: $0) })
+                afterFolderChange()
+                completion(results)
+                return
+            }
             for p in paths { results.append(addFolder(p, adoptExisting: nil)) }
             afterFolderChange()
             completion(results)
@@ -401,6 +423,8 @@ public final class MirrorService: @unchecked Sendable {
             store.removeStats(folderID: id)
             store.setMeta(Self.auditKey(id), nil)
             store.setMeta(Self.auditDoneKey(id), nil)
+            store.setMeta(Self.allocatedKey(id), nil)
+            store.setMeta(Self.estimateKey(id), nil)
             config.foldersUnderReview?.removeAll { $0 == id }
             if case .ready(let ctx) = device { updateMarker(ctx) }
             store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: f.displayName,
@@ -562,19 +586,26 @@ public final class MirrorService: @unchecked Sendable {
 
     // MARK: - Folders
 
-    private func addFolder(_ rawPath: String, adoptExisting: Bool?) -> AddFolderResult {
+    /// Checks a source folder: exists, readable, not already monitored, not inside another one, not on the device.
+    private func validateSource(_ rawPath: String) -> (accepted: SourceValidator.Accepted?, problem: String?) {
         var destDevice: Int32?
         if case .ready(let ctx) = device { destDevice = ctx.deviceID }
         let accepted: SourceValidator.Accepted
         switch SourceValidator.validate(path: rawPath, existing: config.folders, destinationDevice: destDevice) {
-        case .failure(let e): return .rejected(path: rawPath, reason: e.message)
+        case .failure(let e): return (nil, e.message)
         case .success(let a): accepted = a
         }
         if let uuid = config.destination?.volumeUUID,
            let srcUUID = try? URL(fileURLWithPath: accepted.canonicalPath).resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
            srcUUID == uuid {
-            return .rejected(path: rawPath, reason: "A pasta está no próprio dispositivo de destino.")
+            return (nil, "A pasta está no próprio dispositivo de destino.")
         }
+        return (accepted, nil)
+    }
+
+    private func addFolder(_ rawPath: String, adoptExisting: Bool?) -> AddFolderResult {
+        let checked = validateSource(rawPath)
+        guard let accepted = checked.accepted else { return .rejected(path: rawPath, reason: checked.problem ?? "") }
 
         let taken = config.folders.map(\.destinationName) + [DestinationGuard.internalDirName]
         var name = SourceValidator.uniqueDestinationName(for: accepted.canonicalPath, taken: taken)
@@ -627,7 +658,8 @@ public final class MirrorService: @unchecked Sendable {
         let marker = DestinationValidator.readMarker(volumePath: ctx.volumePath, rootName: rootName)
         if let previous = marker?.folders.first(where: { $0.sourcePath == canonicalPath }),
            !configNames.contains(where: { $0.lowercased() == previous.destinationName.lowercased() }),
-           let count = nonEmptyCount(ctx.folderRoot(previous.destinationName)) {
+           previous.destinationPath == nil,
+           let count = nonEmptyCount(ctx.rootPath + "/" + previous.destinationName) {
             switch adoptExisting {
             case nil:
                 return .needsConsent(previous.destinationName, count)
@@ -640,7 +672,7 @@ public final class MirrorService: @unchecked Sendable {
             }
         }
         if reuseID == nil {
-            while FileManager.default.fileExists(atPath: ctx.folderRoot(name)) {
+            while FileManager.default.fileExists(atPath: ctx.rootPath + "/" + name) {
                 taken.append(name)
                 name = SourceValidator.uniqueDestinationName(for: canonicalPath, taken: taken)
             }
@@ -684,9 +716,10 @@ public final class MirrorService: @unchecked Sendable {
         var taken = folders.map(\.destinationName) + [DestinationGuard.internalDirName]
         for f in folders where !registered.contains(f.id) {
             facts.unregistered.insert(f.id)
-            guard nonEmptyCount(ctx.folderRoot(f.destinationName)) != nil else { continue }
+            // Folders with an explicit destination are protected by their directory's stamp instead.
+            guard f.destinationPath == nil, nonEmptyCount(ctx.rootPath + "/" + f.destinationName) != nil else { continue }
             var name = f.destinationName
-            while FileManager.default.fileExists(atPath: ctx.folderRoot(name)) {
+            while FileManager.default.fileExists(atPath: ctx.rootPath + "/" + name) {
                 taken.append(name)
                 name = SourceValidator.uniqueDestinationName(for: f.sourcePath, taken: taken)
             }
@@ -720,7 +753,8 @@ public final class MirrorService: @unchecked Sendable {
             // Keep entries of removed folders (their copies remain on the device) so they can be reused later.
             var byID = Dictionary(marker.folders.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for f in folders {
-                byID[f.id] = VolumeMarker.Folder(id: f.id, destinationName: f.destinationName, sourcePath: f.sourcePath)
+                byID[f.id] = VolumeMarker.Folder(id: f.id, destinationName: f.destinationName, sourcePath: f.sourcePath,
+                                                 destinationPath: f.destinationPath, destinationStamp: f.destinationStamp)
             }
             marker.folders = byID.values.sorted { $0.destinationName < $1.destinationName }
             do { try DestinationValidator.writeMarker(marker, ctx: ctx); return nil } catch { return "\(error)" }
@@ -1032,12 +1066,14 @@ public final class MirrorService: @unchecked Sendable {
         if rt.dirty.isEmpty { rt.firstDirtyAt = nil }
         if full { rt.needsFull = false }
         let approved = rt.approvedDeletions
+        let cloneFrom = full ? rt.cloneFrom : nil
+        if full { rt.cloneFrom = nil }
         runtime[f.id] = rt
         job = RunningJob(folderID: f.id, kind: .sync(scopes: scopes, full: full), cancel: token, yield: CancellationToken(), generation: gen, startedAt: Date())
         let stats = store.stats(folderID: f.id)
         if full && !stats.initialDone {
             store.record(ActivityEntry(kind: .syncStarted, result: .started, folderID: f.id, folderName: f.displayName,
-                                       sourcePath: f.sourcePath, destinationPath: ctx.folderRoot(f.destinationName),
+                                       sourcePath: f.sourcePath, destinationPath: ctx.destination(of: f),
                                        message: "Primeira cópia de \(f.displayName) iniciada."))
         }
         store.tech(.info, "job", "start #\(gen) \(f.displayName) scopes=\(scopes.map(\.description).prefix(10)) full=\(full)")
@@ -1046,10 +1082,23 @@ public final class MirrorService: @unchecked Sendable {
         let policy = underReview ? MassDeletionPolicy(enabled: true, maxFiles: 0) : config.massDeletion
         let store = self.store, progress = self.progress
         worker.async { [weak self] in
-            let runner = SyncRunner(folder: f, ctx: ctx, store: store, progress: progress, cancel: token, policy: policy, approvedDeletions: approved)
-            let outcome = runner.run(scopes: scopes)
+            var jobFolder = f
+            var cloned: String?
+            if let old = cloneFrom, token.reason == nil {
+                cloned = DestinationOps.clonePreviousCopy(ctx, from: old, to: f)
+                if let stamp = cloned {
+                    jobFolder.destinationStamp = stamp
+                    store.tech(.info, "destination", "reused previous copy of \(f.displayName) (clone of \(old))")
+                } else {
+                    store.tech(.info, "destination", "previous copy of \(f.displayName) not reusable here; copying from the Mac")
+                }
+            }
+            let runner = SyncRunner(folder: jobFolder, ctx: ctx, store: store, progress: progress, cancel: token, policy: policy, approvedDeletions: approved)
+            var outcome = runner.run(scopes: scopes)
+            if outcome.destinationStamp == nil { outcome.destinationStamp = cloned }
+            let result = outcome
             guard let self else { return }
-            self.control.async { self.finishSync(gen, folder: f, scopes: scopes, full: full, outcome: outcome, firstCopy: full && !stats.initialDone) }
+            self.control.async { self.finishSync(gen, folder: f, scopes: scopes, full: full, outcome: result, firstCopy: full && !stats.initialDone) }
         }
         publishSoon()
     }
@@ -1072,6 +1121,7 @@ public final class MirrorService: @unchecked Sendable {
         afterJobReturned()
         store.tech(.info, "job", "end #\(gen) \(f.displayName): \(outcome.end) changes=\(outcome.changes) failures=\(outcome.failures) \(outcome.durationMs)ms")
         guard var rt = runtime[f.id] else { kick(); return }
+        recordDestinationState(f, outcome: outcome, rt: &rt)
 
         func requeue() {
             if full { rt.needsFull = true } else { rt.dirty.formUnion(scopes); rt.firstDirtyAt = rt.firstDirtyAt ?? Date() }
@@ -1101,8 +1151,11 @@ public final class MirrorService: @unchecked Sendable {
                 store.tech(.info, "safety", "deletion review of \(f.displayName) ended: full pass needed no deletion")
             }
             if full {
-                if outcome.heldDeletion == nil { rt.verified = true }
+                if outcome.heldDeletion == nil && !outcome.destinationReplaced { rt.verified = true }
                 if let scan = outcome.fullScan { stats.fileCount = scan.files; stats.totalBytes = scan.bytes }
+                if let allocated = outcome.fullScanAllocated, outcome.failures == 0, outcome.heldDeletion == nil {
+                    store.setMeta(Self.allocatedKey(f.id), String(allocated))
+                }
                 if firstCopy, store.meta(Self.auditDoneKey(f.id)) == nil {
                     // Just written: the first content check is due a week from now, like the others.
                     store.setMeta(Self.auditDoneKey(f.id), String(Date().timeIntervalSince1970))
@@ -1504,6 +1557,7 @@ public final class MirrorService: @unchecked Sendable {
             if f.isPaused { status = .paused }
             else if rt.held != nil { status = .needsConfirmation; detail = "\(rt.held!.count) exclusões aguardam confirmação." }
             else if let p = rt.sourceProblem { status = .sourceUnavailable; detail = p.message }
+            else if rt.destinationReplaced { status = .attention; detail = "A pasta de destino tem arquivos que não foram copiados pelo Mirror. Nada foi alterado nela." }
             else if ready == nil { status = .waitingDevice }
             else if running { status = stats.initialDone ? .syncing : .initialCopy }
             else if rt.needsFull || !rt.dirty.isEmpty || !rt.verified { status = .pending }
@@ -1513,12 +1567,18 @@ public final class MirrorService: @unchecked Sendable {
             else { status = .synced }
             if !f.isPaused, status != .attention, status != .sourceUnavailable, status != .needsConfirmation,
                fIssues.contains(where: \.needsAttention), status == .synced { status = .attention }
-            folders.append(FolderSnapshot(
+            let relative = config.destination.map { f.relativeDestination(rootName: $0.rootName) } ?? f.destinationName
+            let volumeShown = currentVolume?.path ?? config.destination.map { "/Volumes/\($0.volumeName)" }
+            var snap = FolderSnapshot(
                 id: f.id, name: f.displayName, sourcePath: f.sourcePath,
-                destinationPath: ready.map { $0.folderRoot(f.destinationName) } ?? config.destination.map { "/Volumes/\($0.volumeName)/\($0.rootName)/\(f.destinationName)" },
+                destinationPath: volumeShown.map { $0 + "/" + relative },
                 exclusions: f.exclusions, status: status, statusDetail: detail, fileCount: stats.fileCount, totalBytes: stats.totalBytes,
                 lastSuccess: stats.lastSuccess, initialDone: stats.initialDone, isPaused: f.isPaused, issueCount: issueCounts[f.id] ?? fIssues.count,
-                heldDeletion: rt.held, sourceReplaced: rt.sourceProblem?.detail.contains("replaced") ?? false))
+                heldDeletion: rt.held, sourceReplaced: rt.sourceProblem?.detail.contains("replaced") ?? false)
+            snap.relativeDestination = relative
+            snap.destinationReplaced = rt.destinationReplaced
+            snap.destinationEstimate = store.meta(Self.allocatedKey(f.id)).flatMap(Int64.init)
+            folders.append(snap)
         }
 
         // Overall status: the most urgent condition wins. "Synced" only when nothing at all is pending.
@@ -1574,8 +1634,12 @@ public final class MirrorService: @unchecked Sendable {
                                     itemsDone: p.itemsDone, bytesDone: p.bytesDone)
         }
         let deviceSnap = config.destination.map { d in
-            DeviceSnapshot(name: d.volumeName, isConnected: ready != nil, volume: ready != nil ? (liveVolume ?? currentVolume) : currentVolume,
-                           problem: { if case .problem(let p) = device { return p }; return nil }(), rootPath: ready?.rootPath)
+            var snap = DeviceSnapshot(name: d.volumeName, isConnected: ready != nil, volume: ready != nil ? (liveVolume ?? currentVolume) : currentVolume,
+                                      problem: { if case .problem(let p) = device { return p }; return nil }(), rootPath: ready?.rootPath)
+            snap.defaultFolder = d.defaultBase
+            snap.rootName = d.rootName
+            if ready != nil, let vol = liveVolume ?? currentVolume { snap.storage = storageSummary(vol, folders: folders) }
+            return snap
         }
         let pending = runtime.values.reduce(0) { $0 + $1.dirty.count } + issues.filter { !$0.needsAttention }.count
         var snapshot = StatusSnapshot(overall: overall, message: message, device: deviceSnap, folders: folders, issues: issues,
@@ -1589,4 +1653,457 @@ public final class MirrorService: @unchecked Sendable {
 
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+// MARK: - Destinations (1.0.5)
+
+extension MirrorService {
+    static func allocatedKey(_ id: UUID) -> String { "storage.allocated.\(id.uuidString)" }
+    static func estimateKey(_ id: UUID) -> String { "storage.estimate.\(id.uuidString)" }
+    private static let estimatorQueue = DispatchQueue(label: "mirror.estimator", qos: .utility)
+
+    /// Another association's place on the device.
+    struct Occupant: Sendable { var name: String; var rel: String }
+
+    /// Everything planning needs, captured on the control queue and used on the gate's queue.
+    struct PlanInput: Sendable {
+        var ctx: DestinationContext
+        var rootName: String
+        var defaultBase: String
+        var others: [Occupant]
+        var configIDs: Set<UUID>
+        /// When changing a destination: the folder's current place, which the new one may not overlap.
+        var current: String?
+    }
+
+    struct PlanResult: Sendable {
+        var plan: DestinationPlan
+        /// Marker entry of the previous copy (adding only).
+        var reuseID: UUID?
+        /// Identity of the existing directory, recorded when the user accepts to use it.
+        var stamp: String?
+    }
+
+    private func planInput(_ ctx: DestinationContext, excluding: UUID? = nil) -> PlanInput? {
+        guard let d = config.destination else { return nil }
+        let others = config.folders.filter { $0.id != excluding }.map { Occupant(name: $0.displayName, rel: $0.relativeDestination(rootName: d.rootName)) }
+        let current = excluding.flatMap { id in config.folders.first { $0.id == id } }.map { $0.relativeDestination(rootName: d.rootName) }
+        return PlanInput(ctx: ctx, rootName: d.rootName, defaultBase: d.defaultBase, others: others,
+                         configIDs: Set(config.folders.map(\.id)), current: current)
+    }
+
+    static func displayPath(_ ctx: DestinationContext, _ rel: String) -> String { rel.isEmpty ? ctx.volumePath : ctx.volumePath + "/" + rel }
+
+    /// Folder name for a source on a device of type `fsType`: characters the format refuses become "-".
+    static func folderName(for path: String, fsType: String) -> String {
+        var name = (path as NSString).lastPathComponent
+        if fsType == "exfat" || fsType == "msdos" {
+            let forbidden = CharacterSet(charactersIn: "\"*:<>?\\|").union(.controlCharacters)
+            name = String(String.UnicodeScalarView(name.unicodeScalars.map { forbidden.contains($0) ? "-" : $0 }))
+            while name.hasSuffix(" ") || name.hasSuffix(".") { name.removeLast() }
+        }
+        if name.isEmpty || name.hasPrefix(".") { name = "Pasta" + name }
+        return name
+    }
+
+    enum Probe: Sendable { case missing, directory(items: Int, stamp: String?), unusable(String) }
+
+    /// Device reads only (gate's queue). Links in the path are refused, never followed.
+    static func probe(_ ctx: DestinationContext, _ rel: String) -> Probe {
+        do {
+            switch try ManagedFolder.locate(ctx, path: ctx.volumeRealPath + "/" + rel) {
+            case .missing: return .missing
+            case .ready(let p):
+                guard let names = try? FileManager.default.contentsOfDirectory(atPath: p) else {
+                    return .unusable("Não foi possível ler a pasta escolhida no dispositivo.")
+                }
+                return .directory(items: names.filter { $0 != ".DS_Store" }.count, stamp: DestinationGuard.stamp(p))
+            case .parentMissing: return .unusable("A pasta escolhida não existe mais no dispositivo.")
+            case .notDirectory: return .unusable("Já existe no dispositivo um arquivo com esse nome.")
+            }
+        } catch {
+            return .unusable("Essa pasta não pode ser usada: ela passa por um atalho (link) ou não está acessível.")
+        }
+    }
+
+    /// Rules that do not need the device: reserved places, other associations, the folder's current copy.
+    static func ruleProblem(_ rel: String, _ input: PlanInput) -> String? {
+        if let p = DestinationLayout.reservedProblem(rel, rootName: input.rootName, fsType: input.ctx.caps.type) { return p }
+        if let cur = input.current, DestinationLayout.overlaps(rel, cur) {
+            return DestinationLayout.key(rel) == DestinationLayout.key(cur)
+                ? "A cópia já está nessa pasta."
+                : "O novo destino não pode ficar dentro da cópia atual nem contê-la: a cópia atual é preservada como está."
+        }
+        return DestinationLayout.conflict(rel, with: input.others.map { ($0.name, $0.rel) })
+    }
+
+    /// Where `canonical` would be mirrored for `choice` (gate's queue). Never writes.
+    static func planOne(_ canonical: String, _ choice: DestinationChoice, _ input: PlanInput, marker: VolumeMarker?) -> PlanResult {
+        let ctx = input.ctx
+        func result(_ rel: String, _ state: DestinationPlan.State, suggestion: DestinationChoice? = nil,
+                    reuse: UUID? = nil, stamp: String? = nil) -> PlanResult {
+            PlanResult(plan: DestinationPlan(sourcePath: canonical, relativePath: rel, displayPath: displayPath(ctx, rel),
+                                             state: state, suggestion: suggestion), reuseID: reuse, stamp: stamp)
+        }
+        guard let base = DestinationLayout.normalize(choice.base ?? input.defaultBase) else {
+            return result(choice.base ?? "", .invalid("Pasta de destino inválida."))
+        }
+        if !base.isEmpty {
+            switch probe(ctx, base) {
+            case .missing: return result(base, .invalid("A pasta escolhida não existe mais no dispositivo."))
+            case .unusable(let m): return result(base, .invalid(m))
+            case .directory: break
+            }
+        }
+        let k = DestinationLayout.key
+        // A folder inside a mirrored copy is never a base: everything in a copy belongs to its source.
+        if !choice.direct {
+            for o in input.others where k(base) == k(o.rel) || k(base).hasPrefix(k(o.rel) + "/") {
+                return result(base, .invalid("Essa pasta fica dentro da pasta espelhada de \(o.name)."))
+            }
+            if let cur = input.current, k(base) == k(cur) || k(base).hasPrefix(k(cur) + "/") {
+                return result(base, .invalid("O novo destino não pode ficar dentro da cópia atual: ela é preservada como está."))
+            }
+        }
+        // A copy of this same source made by Mirror on this device, not in use: offered for reuse.
+        let previous = marker?.folders.first { $0.sourcePath == canonical && !input.configIDs.contains($0.id) }
+
+        if choice.direct {
+            if let p = ruleProblem(base, input) { return result(base, .invalid(p)) }
+            guard case .directory(let n, let stamp) = probe(ctx, base) else {
+                return result(base, .invalid("A pasta escolhida não existe mais no dispositivo."))
+            }
+            if n == 0 { return result(base, .empty, stamp: stamp) }
+            let sub = DestinationChoice(base: base, direct: false)
+            if let e = previous, k(e.relativeDestination(rootName: input.rootName)) == k(base) {
+                return result(base, .previousCopy(items: n), suggestion: sub, reuse: e.id, stamp: e.destinationStamp ?? stamp)
+            }
+            return result(base, .occupied(items: n), suggestion: sub, stamp: stamp)
+        }
+
+        if let e = previous {
+            let rel = e.relativeDestination(rootName: input.rootName)
+            if k((rel as NSString).deletingLastPathComponent) == k(base), ruleProblem(rel, input) == nil,
+               case .directory(let n, let stamp) = probe(ctx, rel), n > 0 {
+                return result(rel, .previousCopy(items: n), reuse: e.id, stamp: e.destinationStamp ?? stamp)
+            }
+        }
+        let name = folderName(for: canonical, fsType: ctx.caps.type)
+        var taken: [String] = []
+        for _ in 0..<100 {
+            let candidate = SourceValidator.uniqueDestinationName(for: name, taken: taken)
+            let rel = DestinationLayout.join(base, candidate)
+            if let p = DestinationLayout.reservedProblem(rel, rootName: input.rootName, fsType: ctx.caps.type) { return result(rel, .invalid(p)) }
+            if ruleProblem(rel, input) != nil { taken.append(candidate); continue }
+            switch probe(ctx, rel) {
+            case .missing: return result(rel, .willCreate)
+            case .directory(0, let stamp): return result(rel, .empty, stamp: stamp)
+            // Existing files (not ours) are never mixed with the copy: the next free name is used.
+            case .directory, .unusable: taken.append(candidate)
+            }
+        }
+        return result(base, .invalid("Não foi possível encontrar um nome livre nessa pasta."))
+    }
+
+    /// Stores a relative destination in a mapping. One level inside the Mirror folder is stored as in 1.0.4.
+    static func assign(_ rel: String, to m: inout FolderMapping, rootName: String) {
+        let parts = rel.split(separator: "/").map(String.init)
+        m.destinationName = parts.last ?? rel
+        m.destinationPath = parts.count == 2 && parts[0] == rootName ? nil : rel
+    }
+
+    // MARK: Commands
+
+    /// Shows where each source would be mirrored, before anything is added.
+    public func planDestinations(_ paths: [String], choice: DestinationChoice, completion: @escaping @Sendable ([DestinationPlan]) -> Void) {
+        control.async { [self] in
+            @Sendable func invalid(_ p: String, _ m: String) -> DestinationPlan {
+                DestinationPlan(sourcePath: p, relativePath: "", displayPath: "", state: .invalid(m))
+            }
+            guard case .ready(let ctx) = device, let input = planInput(ctx) else {
+                completion(paths.map { invalid($0, "Conecte o dispositivo de destino para escolher onde as cópias ficam.") })
+                return
+            }
+            if choice.direct && paths.count > 1 {
+                completion(paths.map { invalid($0, "Para espelhar diretamente em uma pasta, adicione uma pasta de origem por vez.") })
+                return
+            }
+            let sources: [(raw: String, canonical: String?, problem: String?)] = paths.map { p in
+                let v = validateSource(p)
+                return (p, v.accepted?.canonicalPath, v.problem)
+            }
+            let rootName = input.rootName
+            let planned: [DestinationPlan]? = gate.run {
+                let marker = DestinationValidator.readMarker(volumePath: ctx.volumePath, rootName: rootName)
+                var input = input
+                var out: [DestinationPlan] = []
+                for s in sources {
+                    guard let canonical = s.canonical else { out.append(invalid(s.raw, s.problem ?? "")); continue }
+                    let r = Self.planOne(canonical, choice, input, marker: marker)
+                    out.append(r.plan)
+                    // Sources added together never share a destination.
+                    if r.plan.problem == nil { input.others.append(Occupant(name: (canonical as NSString).lastPathComponent, rel: r.plan.relativePath)) }
+                }
+                return out
+            }
+            guard let planned else {
+                deviceNotResponding("plan destinations")
+                completion(paths.map { invalid($0, "O dispositivo não está respondendo. Tente novamente em alguns instantes.") })
+                return
+            }
+            completion(planned)
+        }
+    }
+
+    /// Adds folders to the destinations chosen by the user (always re-planned here: the device may have changed).
+    public func addFolders(_ requests: [FolderRequest], completion: @escaping @Sendable ([AddFolderResult]) -> Void) {
+        control.async { [self] in
+            let results = addRequests(requests)
+            afterFolderChange()
+            completion(results)
+        }
+    }
+
+    private func addRequests(_ requests: [FolderRequest]) -> [AddFolderResult] {
+        guard case .ready(let ctx) = device, let rootName = config.destination?.rootName else {
+            return requests.map { .rejected(path: $0.path, reason: "Conecte o dispositivo de destino para escolher onde a cópia fica.") }
+        }
+        var results: [AddFolderResult] = []
+        for r in requests {
+            let checked = validateSource(r.path)
+            guard let accepted = checked.accepted else { results.append(.rejected(path: r.path, reason: checked.problem ?? "")); continue }
+            if r.choice.direct && requests.count > 1 {
+                results.append(.rejected(path: r.path, reason: "Para espelhar diretamente em uma pasta, adicione uma pasta de origem por vez."))
+                continue
+            }
+            guard let input = planInput(ctx) else { break }
+            let canonical = accepted.canonicalPath, choice = r.choice
+            guard let planned = gate.run({
+                Self.planOne(canonical, choice, input, marker: DestinationValidator.readMarker(volumePath: ctx.volumePath, rootName: rootName))
+            }) else {
+                deviceNotResponding("add folder")
+                results.append(.rejected(path: r.path, reason: "O dispositivo não está respondendo. Tente novamente em alguns instantes."))
+                continue
+            }
+            let plan = planned.plan
+            if let p = plan.problem { results.append(.rejected(path: r.path, reason: p)); continue }
+            if plan.needsConsent && !r.acceptExisting { results.append(.needsDestinationConsent(plan)); continue }
+            var underReview = false
+            if case .occupied = plan.state { underReview = true }
+
+            var mapping = FolderMapping(id: planned.reuseID ?? UUID(), sourcePath: canonical, sourceInode: accepted.inode, destinationName: "")
+            Self.assign(plan.relativePath, to: &mapping, rootName: rootName)
+            // Using an existing folder: its identity now, so that a later replacement is noticed.
+            mapping.destinationStamp = plan.needsConsent ? planned.stamp : nil
+            config.folders.append(mapping)
+            runtime[mapping.id] = FolderRuntime()
+            if underReview { config.foldersUnderReview = (config.foldersUnderReview ?? []) + [mapping.id] }
+            do { try saveConfig() } catch {
+                config.folders.removeAll { $0.id == mapping.id }
+                config.foldersUnderReview?.removeAll { $0 == mapping.id }
+                runtime[mapping.id] = nil
+                results.append(.rejected(path: r.path, reason: "Não foi possível salvar a configuração."))
+                continue
+            }
+            updateMarker(ctx)
+            estimateInBackground(mapping)
+            store.tech(.info, "config", "added \(canonical) -> \(plan.relativePath) state=\(plan.state) review=\(underReview)")
+            let message: String
+            switch plan.state {
+            case .previousCopy: message = "\(mapping.displayName) foi adicionada, reutilizando a cópia existente em \(plan.displayPath)."
+            case .occupied: message = "\(mapping.displayName) foi adicionada usando \(plan.displayPath), que já tinha arquivos. Nenhum deles será apagado sem sua confirmação."
+            default: message = "\(mapping.displayName) foi adicionada. A cópia fica em \(plan.displayPath)."
+            }
+            store.record(ActivityEntry(kind: .info, result: .info, folderID: mapping.id, folderName: mapping.displayName,
+                                       sourcePath: mapping.sourcePath, destinationPath: plan.displayPath, message: message))
+            results.append(.added(name: mapping.destinationName))
+        }
+        return results
+    }
+
+    /// What moving a folder's copy to `choice` would do. Nothing is changed.
+    public func planDestinationChange(_ id: UUID, choice: DestinationChoice, completion: @escaping @Sendable (DestinationChangePlan?) -> Void) {
+        control.async { [self] in
+            guard case .ready(let ctx) = device, let f = config.folders.first(where: { $0.id == id }),
+                  let input = planInput(ctx, excluding: id) else { completion(nil); return }
+            let sourceBytes = store.stats(folderID: id).totalBytes
+            let free = (liveVolume ?? currentVolume)?.availableCapacity
+            let oldDisplay = Self.displayPath(ctx, input.current ?? "")
+            let result: DestinationChangePlan? = gate.run {
+                let r = Self.planOne(f.sourcePath, choice, input, marker: nil)
+                var reusable = false
+                if ctx.caps.type == "apfs", case .willCreate = r.plan.state, case .directory(let n, _) = Self.probe(ctx, input.current ?? "") { reusable = n > 0 }
+                return DestinationChangePlan(plan: r.plan, oldDisplayPath: oldDisplay, canReuseCopy: reusable, sourceBytes: sourceBytes, freeBytes: free)
+            }
+            if result == nil { deviceNotResponding("plan change") }
+            completion(result)
+        }
+    }
+
+    /// Moves a folder's mirror to a new place. The current copy is never moved, changed or deleted: the folder
+    /// simply stops being managed there. Returns nil, or why nothing was changed.
+    public func changeDestination(_ id: UUID, choice: DestinationChoice, acceptExisting: Bool, reuseCopy: Bool,
+                                  completion: @escaping @Sendable (String?) -> Void) {
+        control.async { [self] in
+            guard case .ready(let ctx) = device, let rootName = config.destination?.rootName,
+                  let i = config.folders.firstIndex(where: { $0.id == id }), let input = planInput(ctx, excluding: id) else {
+                completion("Conecte o dispositivo de destino para mudar onde a cópia fica.")
+                return
+            }
+            let f = config.folders[i]
+            guard let planned = gate.run({ Self.planOne(f.sourcePath, choice, input, marker: nil) }) else {
+                deviceNotResponding("change destination")
+                completion("O dispositivo não está respondendo. Tente novamente em alguns instantes.")
+                return
+            }
+            let plan = planned.plan
+            if let p = plan.problem { completion(p); return }
+            if plan.needsConsent && !acceptExisting { completion("A pasta escolhida já tem arquivos. Confirme antes de usá-la."); return }
+            // The old association stops now; nothing is written anywhere until the new place is in effect.
+            if job?.folderID == id { job?.cancel.cancel(.configurationChanged) }
+            let oldDisplay = Self.displayPath(ctx, input.current ?? "")
+            let oldAbsolute = ctx.destination(of: f)
+            var m = f
+            Self.assign(plan.relativePath, to: &m, rootName: rootName)
+            m.destinationStamp = plan.needsConsent ? planned.stamp : nil
+            config.folders[i] = m
+            let wasUnderReview = config.foldersUnderReview?.contains(id) == true
+            if case .occupied = plan.state, !wasUnderReview { config.foldersUnderReview = (config.foldersUnderReview ?? []) + [id] }
+            do { try saveConfig() } catch {
+                config.folders[i] = f
+                if !wasUnderReview { config.foldersUnderReview?.removeAll { $0 == id } }
+                completion("Não foi possível salvar a configuração.")
+                return
+            }
+            var rt = runtime[id] ?? FolderRuntime()
+            rt.needsFull = true; rt.verified = false; rt.held = nil; rt.approvedDeletions = 0
+            rt.dirty = []; rt.firstDirtyAt = nil; rt.destinationReplaced = false
+            if case .willCreate = plan.state, reuseCopy { rt.cloneFrom = oldAbsolute } else { rt.cloneFrom = nil }
+            runtime[id] = rt
+            var stats = store.stats(folderID: id); stats.initialDone = false; store.saveStats(folderID: id, stats)
+            store.removeIssues(folderID: id)
+            store.setMeta(Self.auditKey(id), nil)
+            store.setMeta(Self.auditDoneKey(id), nil)
+            store.setMeta(Self.allocatedKey(id), nil)
+            updateMarker(ctx)
+            store.tech(.info, "config", "destination of \(f.displayName): \(input.current ?? "-") -> \(plan.relativePath) reuse=\(reuseCopy)")
+            store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: f.displayName, sourcePath: f.sourcePath,
+                                       destinationPath: plan.displayPath,
+                                       message: "O destino de \(f.displayName) mudou para \(plan.displayPath). A cópia anterior foi mantida em \(oldDisplay)."))
+            afterFolderChange()
+            completion(nil)
+        }
+    }
+
+    /// The user accepts that the folder's destination directory (replaced outside the app) is the one to use.
+    /// Every deletion in it is then held for confirmation.
+    public func useDestinationAnyway(_ id: UUID) {
+        control.async { [self] in
+            guard case .ready(let ctx) = device, let i = config.folders.firstIndex(where: { $0.id == id }),
+                  runtime[id]?.destinationReplaced == true else { return }
+            let f = config.folders[i]
+            let found: String?? = gate.run {
+                guard case .ready(let p)? = try? ManagedFolder.locate(ctx, f) else { return nil }
+                return DestinationGuard.stamp(p)
+            }
+            guard let stamp = found ?? nil else { return }
+            config.folders[i].destinationStamp = stamp
+            if config.foldersUnderReview?.contains(id) != true { config.foldersUnderReview = (config.foldersUnderReview ?? []) + [id] }
+            try? saveConfig()
+            runtime[id]?.destinationReplaced = false
+            runtime[id]?.needsFull = true
+            updateMarker(ctx)
+            store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: f.displayName,
+                                       message: "\(f.displayName) passa a usar a pasta de destino atual. Nenhum arquivo dela será apagado sem sua confirmação."))
+            publishSoon(); kick()
+        }
+    }
+
+    /// Default place for new copies on this device: a folder relative to its root ("" = root; nil = the Mirror folder).
+    public func setDefaultFolder(_ rel: String?, completion: @escaping @Sendable (String?) -> Void) {
+        control.async { [self] in
+            guard var dest = config.destination else { completion("Escolha primeiro um dispositivo de destino."); return }
+            var value: String? = nil
+            if let rel {
+                guard let n = DestinationLayout.normalize(rel) else { completion("Pasta inválida."); return }
+                if n != dest.rootName {
+                    guard case .ready(let ctx) = device else { completion("Conecte o dispositivo para escolher a pasta."); return }
+                    if !n.isEmpty {
+                        if n.split(separator: "/").contains(where: { $0.hasPrefix(".") }) { completion("Pastas ocultas não podem ser usadas."); return }
+                        for f in config.folders {
+                            let o = f.relativeDestination(rootName: dest.rootName)
+                            let k = DestinationLayout.key
+                            if k(n) == k(o) || k(n).hasPrefix(k(o) + "/") { completion("Essa pasta já é a cópia espelhada de \(f.displayName)."); return }
+                        }
+                        guard let probe = gate.run({ Self.probe(ctx, n) }) else { deviceNotResponding("default folder"); completion("O dispositivo não está respondendo."); return }
+                        guard case .directory = probe else { completion("A pasta escolhida não existe no dispositivo."); return }
+                    }
+                    value = n
+                }
+            }
+            dest.defaultFolder = value
+            config.destination = dest
+            do { try saveConfig() } catch { completion("Não foi possível salvar a configuração."); return }
+            store.tech(.info, "config", "default folder: \(value.map { "\"\($0)\"" } ?? "Mirror")")
+            publishSoon()
+            completion(nil)
+        }
+    }
+
+    /// Size of sources on the Mac (read-only walk, bounded in time, off the control queue).
+    public func estimateSources(_ paths: [String], completion: @escaping @Sendable (SourceEstimate) -> Void) {
+        Self.estimatorQueue.async { completion(Self.estimate(paths, budget: 20)) }
+    }
+
+    static func estimate(_ paths: [String], budget: TimeInterval) -> SourceEstimate {
+        let deadline = Date().addingTimeInterval(budget)
+        var files = 0, bytes: Int64 = 0, complete = true
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+        outer: for p in paths {
+            guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: p), includingPropertiesForKeys: keys,
+                                                         options: [], errorHandler: { _, _ in true }) else { continue }
+            for case let url as URL in e {
+                guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { continue }
+                files += 1
+                bytes += Int64(v.fileSize ?? 0)
+                if files % 2000 == 0, Date() > deadline { complete = false; break outer }
+            }
+        }
+        return SourceEstimate(files: files, bytes: bytes, complete: complete)
+    }
+
+    private func estimateInBackground(_ f: FolderMapping) {
+        let store = self.store, id = f.id
+        estimateSources([f.sourcePath]) { [weak self] e in
+            store.setMeta(Self.estimateKey(id), String(e.bytes))
+            guard let self else { return }
+            self.control.async { self.publishSoon() }
+        }
+    }
+
+    /// Records what a job found about the folder's destination directory.
+    private func recordDestinationState(_ f: FolderMapping, outcome: JobOutcome, rt: inout FolderRuntime) {
+        rt.destinationReplaced = outcome.destinationReplaced
+        guard let stamp = outcome.destinationStamp, let i = config.folders.firstIndex(where: { $0.id == f.id }),
+              config.folders[i].destinationPath == f.destinationPath, config.folders[i].destinationName == f.destinationName,
+              config.folders[i].destinationStamp != stamp else { return }
+        config.folders[i].destinationStamp = stamp
+        try? saveConfig()
+        if case .ready(let ctx) = device { updateMarker(ctx) }
+    }
+
+    /// Space on the device, from the volume's figures and the last complete passes (no scan).
+    private func storageSummary(_ vol: VolumeInfo, folders: [FolderSnapshot]) -> StorageSummary {
+        var managed: Int64 = 0, sources: Int64 = 0, pending: Int64 = 0
+        for f in folders {
+            let estimate = store.meta(Self.estimateKey(f.id)).flatMap(Int64.init)
+            let size = f.totalBytes > 0 ? f.totalBytes : (estimate ?? 0)
+            sources += size
+            if let d = f.destinationEstimate { managed += d } else { pending += size }
+        }
+        let used = max(0, vol.totalCapacity - vol.availableCapacity)
+        managed = min(managed, used)
+        return StorageSummary(capacity: vol.totalCapacity, free: vol.availableCapacity, managedEstimate: managed,
+                              otherEstimate: used - managed, sourcesBytes: sources, pendingEstimate: pending)
+    }
 }

@@ -107,6 +107,13 @@ public struct FolderSnapshot: Sendable, Hashable, Identifiable {
     public var issueCount: Int
     public var heldDeletion: HeldDeletion?
     public var sourceReplaced: Bool
+    /// Destination relative to the device root (1.0.5).
+    public var relativeDestination: String = ""
+    /// The destination folder is no longer the one the copy was made in and holds files: nothing is done until
+    /// the user decides (1.0.5).
+    public var destinationReplaced = false
+    /// Estimated space of this copy on the device (from the last complete pass).
+    public var destinationEstimate: Int64?
 
     public init(id: UUID, name: String, sourcePath: String, destinationPath: String?, exclusions: [String], status: FolderStatus, statusDetail: String?, fileCount: Int, totalBytes: Int64, lastSuccess: Date?, initialDone: Bool, isPaused: Bool, issueCount: Int, heldDeletion: HeldDeletion?, sourceReplaced: Bool) {
         self.id = id
@@ -133,6 +140,11 @@ public struct DeviceSnapshot: Sendable, Hashable {
     public var volume: VolumeInfo?
     public var problem: DestinationProblem?
     public var rootPath: String?
+    /// Default folder for new copies, relative to the device root ("" = root) (1.0.5).
+    public var defaultFolder: String = "Mirror"
+    /// Name of the device's own Mirror folder.
+    public var rootName: String = "Mirror"
+    public var storage: StorageSummary?
 
     public init(name: String, isConnected: Bool, volume: VolumeInfo?, problem: DestinationProblem?, rootPath: String?) {
         self.name = name
@@ -216,6 +228,8 @@ public enum AddFolderResult: Sendable, Hashable {
     case rejected(path: String, reason: String)
     /// The device already holds a mirror of this same source path (e.g. after reinstalling). Ask the user.
     case needsAdoptionConsent(path: String, existingName: String, itemCount: Int)
+    /// The chosen destination folder already has files (1.0.5): nothing was added. Ask the user, showing the plan.
+    case needsDestinationConsent(DestinationPlan)
 }
 
 /// Delivers user notifications. Implemented by the app layer.

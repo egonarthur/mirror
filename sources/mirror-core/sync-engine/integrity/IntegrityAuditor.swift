@@ -30,12 +30,12 @@ public final class IntegrityAuditor {
     static let divergentCopyMtimeNs: Int64 = 315_532_800 * 1_000_000_000
 
     let folder: FolderMapping
-    let ctx: DestinationContext
-    let ops: DestinationOps
+    private(set) var ctx: DestinationContext
+    private(set) var ops: DestinationOps
     let store: MirrorStore
     let exclusions: ExclusionMatcher
     let srcRoot: String
-    let dstRoot: String
+    private(set) var dstRoot: String
     private var result = Result()
     private let resumeAfter: String?
     /// Asks the audit to stop at the end of the current file (other work is waiting). Unlike `cancel`,
@@ -59,7 +59,7 @@ public final class IntegrityAuditor {
         self.store = store
         self.exclusions = ExclusionMatcher(folder.exclusions)
         self.srcRoot = folder.sourcePath
-        self.dstRoot = ctx.folderRoot(folder.destinationName)
+        self.dstRoot = ctx.destination(of: folder)
     }
 
     public func run() -> Result {
@@ -68,6 +68,16 @@ public final class IntegrityAuditor {
         result.lastCompleted = resumeAfter
         do {
             try DestinationGuard.verifyIdentity(ctx)
+            // Only the folder's own destination, and only while it is still the directory the copy was made in.
+            guard case .ready(let path) = try ManagedFolder.locate(ctx, folder),
+                  folder.destinationStamp == nil || folder.destinationStamp == DestinationGuard.stamp(path) else {
+                result.notVerified += 1
+                return result
+            }
+            ctx = ctx.managing(path)
+            try DestinationGuard.verifyManagedArea(ctx)
+            ops = DestinationOps(ctx: ctx, progress: ops.progress, cancel: ops.cancel)
+            dstRoot = path
             try audit("")
         } catch let c as OperationCancelled {
             result.cancelled = c.reason

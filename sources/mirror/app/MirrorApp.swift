@@ -71,6 +71,8 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $model.showDeviceSetup) { DeviceSetupView() }
+        .sheet(item: $model.addRequest) { req in AddFoldersSheet(request: req) }
+        .sheet(item: $model.changingDestination) { folder in ChangeDestinationSheet(folder: folder) }
         .alert("Atenção", isPresented: Binding(get: { model.alertMessage != nil }, set: { if !$0 { model.alertMessage = nil } })) {
             Button("OK") { model.alertMessage = nil }
         } message: { Text(model.alertMessage ?? "") }

@@ -26,7 +26,13 @@ public struct JobOutcome: Sendable {
     public var resolvedIssues = 0
     /// Present only when the whole folder was scanned without unreadable areas.
     public var fullScan: (files: Int, bytes: Int64)?
+    /// Estimated space the copy takes on the device after a complete pass (sizes rounded to its allocation unit).
+    public var fullScanAllocated: Int64?
     public var durationMs = 0
+    /// Identity of the folder's destination directory to remember (it was created, or verified for the first time).
+    public var destinationStamp: String?
+    /// The destination directory is not the one the copy was made in, and holds content: nothing was done.
+    public var destinationReplaced = false
 
     public var changes: Int { copied + updated + deleted + moved + renamed }
 }
@@ -37,15 +43,16 @@ public final class SyncRunner {
     public static let bigFileThreshold: Int64 = 8 << 20
 
     let folder: FolderMapping
-    let ctx: DestinationContext
-    let ops: DestinationOps
+    /// Restricted to the folder's own destination once it is located (`ensureFolderRoot`).
+    private(set) var ctx: DestinationContext
+    private(set) var ops: DestinationOps
     let store: MirrorStore
     let policy: MassDeletionPolicy
     /// Deletions the user already approved (count). Allows a held batch through.
     let approvedDeletions: Int
     let exclusions: ExclusionMatcher
     let srcRoot: String
-    let dstRoot: String
+    private(set) var dstRoot: String
 
     private var outcome = JobOutcome()
     /// Known issues of this folder at job start (relative path → issue).
@@ -61,6 +68,9 @@ public final class SyncRunner {
     private var dirMtimes: [String: Int64] = [:]
     private var scannedFiles = 0
     private var scannedBytes: Int64 = 0
+    private var allocatedEstimate: Int64 = 0
+    /// Allocation unit of the destination (cluster on exFAT/FAT, block on APFS).
+    private let allocationUnit: Int64
     private var mirrorFiles = 0
     private var scanWasClean = true
     private var vanishedScopes: [SyncScope] = []
@@ -85,12 +95,14 @@ public final class SyncRunner {
         self.approvedDeletions = approvedDeletions
         self.exclusions = ExclusionMatcher(folder.exclusions)
         self.srcRoot = folder.sourcePath
-        self.dstRoot = ctx.folderRoot(folder.destinationName)
+        self.dstRoot = ctx.destination(of: folder)
         self.knownIssues = Dictionary(store.issues(folderID: folder.id).map { ($0.relativePath, $0) }, uniquingKeysWith: { a, _ in a })
         var fs = statfs()
         let srcType = statfs(folder.sourcePath, &fs) == 0
             ? withUnsafeBytes(of: &fs.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) } : ""
         self.changeTimeTrusted = Self.trustsChangeTime(ctx.caps.type) && Self.trustsChangeTime(srcType)
+        var dfs = statfs()
+        self.allocationUnit = statfs(ctx.rootPath, &dfs) == 0 && dfs.f_bsize > 0 ? Int64(dfs.f_bsize) : 4096
     }
 
     static func trustsChangeTime(_ fsType: String) -> Bool { fsType == "apfs" || fsType == "hfs" }
@@ -140,7 +152,7 @@ public final class SyncRunner {
             restoreDirectoryDates()
             ops.flushDevice()
             // Files seen in the source. With unreadable areas it is a lower bound, which is still the honest number.
-            if isFull { outcome.fullScan = (scannedFiles, scannedBytes) }
+            if isFull { outcome.fullScan = (scannedFiles, scannedBytes); outcome.fullScanAllocated = allocatedEstimate }
             // Issues inside processed scopes that did not happen again are resolved.
             let keep = reported.union(knownIssues.keys.filter { path in unreadAreas.contains { area in
                 area.isEmpty || path == area || path.hasPrefix(area + "/") } })
@@ -185,19 +197,60 @@ public final class SyncRunner {
         }
     }
 
+    /// Locates (or creates) the folder's own destination directory, checks it is still the one the copy was
+    /// made in, and from then on restricts every operation to it.
     private func ensureFolderRoot() throws {
-        var st = stat()
-        if lstat(dstRoot, &st) == 0 {
-            if (st.st_mode & S_IFMT) == S_IFDIR { return }
-            // Something that is not ours occupies the folder's name on the device: folder-level problem,
-            // never touched, never a device failure.
-            throw Abort.folderBlocked(SyncFailure(.incompatible, side: .destination, detail: "folder root is not a directory: \(dstRoot)",
-                                                  userMessage: "Existe no dispositivo um item que não é uma pasta com o nome \"\(folder.destinationName)\". Renomeie-o ou remova-o pelo Finder."))
+        let blocked = { (detail: String, message: String) in
+            Abort.folderBlocked(SyncFailure(.incompatible, side: .destination, detail: detail, userMessage: message))
         }
-        do { try ops.makeDirectory(dstRoot, mode: 0o755) } catch let f as SyncFailure {
+        let shown = folder.relativeDestinationForDisplay
+        var created = false
+        let path: String
+        do {
+            switch try ManagedFolder.locate(ctx, folder) {
+            case .ready(let p):
+                path = p
+            case .missing(let parent, let name):
+                path = try ManagedFolder.create(ctx, parent: parent, name: name)
+                created = true
+            case .parentMissing(let parent):
+                throw blocked("destination parent missing: \(parent)",
+                              "A pasta onde a cópia fica (\"\((shown as NSString).deletingLastPathComponent)\") não foi encontrada no dispositivo. Ela pode ter sido renomeada ou apagada. Escolha outro destino ou recrie a pasta pelo Finder.")
+            case .notDirectory(let p):
+                // Something that is not ours occupies the folder's name: folder-level problem, never touched.
+                throw blocked("folder root is not a directory: \(p)",
+                              "Existe no dispositivo um item que não é uma pasta no lugar de \"\(shown)\". Renomeie-o ou remova-o pelo Finder.")
+            }
+        } catch let f as SyncFailure {
             if f.kind.isGlobal || !DestinationGuard.isRootAlive(ctx) { throw Abort.global(f.kind.isGlobal ? f : DestinationGuard.lost(f.detail)) }
             throw Abort.folderBlocked(f)
         }
+        let restricted = ctx.managing(path)
+        do { try DestinationGuard.verifyManagedArea(restricted) } catch { throw Abort.folderBlocked(error) }
+
+        // The directory must still be the one the copy was made in. A different directory with content in it
+        // (replaced, or another folder moved to its place) is never mirrored over: the user decides.
+        let current = DestinationGuard.stamp(path)
+        if created || folder.destinationStamp == nil && folder.destinationPath == nil {
+            outcome.destinationStamp = current
+        } else if folder.destinationStamp != current {
+            switch ManagedFolder.isEffectivelyEmpty(path) {
+            case true?:
+                outcome.destinationStamp = current
+            case false?:
+                outcome.destinationReplaced = true
+                throw blocked("destination \(path) stamp \(current ?? "-") expected \(folder.destinationStamp ?? "none")",
+                              folder.destinationStamp == nil
+                                ? "A pasta de destino \"\(shown)\" já tem arquivos que não foram copiados pelo Mirror. Nada foi alterado nela."
+                                : "A pasta de destino \"\(shown)\" foi substituída por outra pasta com arquivos. Nada foi alterado nela.")
+            case nil:
+                if !DestinationGuard.isRootAlive(ctx) { throw Abort.global(DestinationGuard.lost("list \(path)")) }
+                throw Abort.folderBlocked(SyncFailure.current(side: .destination, "list \(path)"))
+            }
+        }
+        ctx = restricted
+        ops = DestinationOps(ctx: restricted, progress: ops.progress, cancel: ops.cancel)
+        dstRoot = path
     }
 
     // MARK: - Scanning and planning
@@ -279,6 +332,14 @@ public final class SyncRunner {
         }
         scannedFiles += plan.sourceFileCount
         scannedBytes += plan.sourceBytes
+        let unit = allocationUnit
+        allocatedEstimate += srcListing.entries.reduce(Int64(0)) { sum, e in
+            switch e.kind {
+            case .file: return sum + (e.size + unit - 1) / unit * unit
+            case .directory, .symlink: return sum + unit
+            default: return sum
+            }
+        }
         mirrorFiles += plan.destinationFileCount
         if !plan.ignoredSpecial.isEmpty {
             store.tech(.info, "scan", "ignored special items in \(srcPath): \(plan.ignoredSpecial.joined(separator: ", "))")
