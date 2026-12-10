@@ -34,7 +34,7 @@ Detalhes das verificações: [AUDIT-4.md](AUDIT-4.md).
 - removidos 27 arquivos de preferências vazios e 2,3 GB de um diretório temporário deixados por
   execuções de testes anteriores.
 
-**Aplicativo** `build/Mirror.app` 1.0.4 (build 202612101828):
+**Aplicativo** `build/Mirror.app` 1.0.4 (build 202612101856, recompilado após a mudança das pastas para minúsculas; código idêntico):
 - assinatura válida (*ad hoc*), arm64;
 - 4 arquivos; apenas bibliotecas do sistema;
 - sem ferramentas de desenvolvimento;
@@ -44,7 +44,7 @@ Detalhes das verificações: [AUDIT-4.md](AUDIT-4.md).
 - `hdiutil verify` OK; SHA-256 conferido;
 - monta; conteúdo visível = `Mirror.app` + atalho `Applications → /Applications`;
 - ícone do volume presente;
-- app interno com o **mesmo CDHash** (`2764003411ebf4edabdd45bb39cafb0a3f3262c6`) e o mesmo executável do
+- app interno com o **mesmo CDHash** (`8b337dfbbc8da58fd49c20b76911f6bef89891e4`) e o mesmo executável do
   `build/Mirror.app`.
 
 **Seus dados e o sistema:**
