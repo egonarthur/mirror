@@ -105,6 +105,9 @@ public struct StorageSummary: Sendable, Hashable {
         self.sourcesBytes = sourcesBytes
         self.pendingEstimate = pendingEstimate
     }
+
+    /// Free space expected once the pending copies finish (estimate; negative = not enough space).
+    public var freeAfterEstimate: Int64 { free - pendingEstimate }
 }
 
 /// What changing a folder's destination would do.

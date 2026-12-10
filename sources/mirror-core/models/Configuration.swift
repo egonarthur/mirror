@@ -20,6 +20,9 @@ public struct FolderMapping: Codable, Sendable, Identifiable, Hashable {
     public var exclusions: [String]
     public var isPaused: Bool
     public var addedAt: Date
+    /// The configured device changed and this folder was never authorized on the new one (1.0.6): nothing is
+    /// copied there until the user chooses its destination on that device. Absent = authorized.
+    public var awaitingAuthorization: Bool?
 
     public init(id: UUID = UUID(), sourcePath: String, sourceInode: UInt64, destinationName: String,
                 exclusions: [String] = [], isPaused: Bool = false, addedAt: Date = Date()) {
@@ -34,6 +37,9 @@ public struct FolderMapping: Codable, Sendable, Identifiable, Hashable {
     }
 
     public var displayName: String { (sourcePath as NSString).lastPathComponent }
+    /// Monitored and allowed to write to the current device.
+    public var isActive: Bool { !isPaused && awaitingAuthorization != true }
+    public var isAwaitingAuthorization: Bool { awaitingAuthorization == true }
     /// The destination as shown in messages: relative to the device for explicit destinations, the folder's name otherwise.
     public var relativeDestinationForDisplay: String { destinationPath ?? destinationName }
 

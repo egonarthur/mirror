@@ -154,7 +154,7 @@ private struct FolderRow: View {
         HStack(spacing: 4) {
             Button { model.syncNow(folder.id) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
                 .help("Sincronizar esta pasta agora")
-                .disabled(folder.isPaused || model.snapshot.device?.isConnected != true)
+                .disabled(folder.isPaused || folder.status == .awaitingAuthorization || model.snapshot.device?.isConnected != true)
             Button { model.setFolderPaused(folder.id, !folder.isPaused) } label: { Image(systemName: folder.isPaused ? "play.fill" : "pause.fill") }
                 .help(folder.isPaused ? "Retomar o monitoramento" : "Pausar o monitoramento")
             Menu {
@@ -175,7 +175,7 @@ private struct FolderRow: View {
         Button("Sincronizar agora") { model.syncNow(folder.id) }
         Button(folder.isPaused ? "Retomar monitoramento" : "Pausar monitoramento") { model.setFolderPaused(folder.id, !folder.isPaused) }
         Button("Itens ignorados…") { onExclusions() }
-        Button("Alterar destino…") { model.changingDestination = folder }
+        Button(folder.status == .awaitingAuthorization ? "Autorizar neste dispositivo…" : "Alterar destino…") { model.changingDestination = folder }
             .disabled(model.snapshot.device?.isConnected != true)
         Divider()
         Button("Remover do monitoramento…", role: .destructive) { onRemove() }

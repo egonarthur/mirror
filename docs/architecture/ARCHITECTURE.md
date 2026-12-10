@@ -40,13 +40,13 @@ Consequências obrigatórias para qualquer código, atual ou futuro:
 
 | Item | Encontrado | Consequência |
 |---|---|---|
-| Hardware | Apple Silicon (arm64), 8 GB RAM | Build arm64 nativo |
-| macOS | 26.4.1 | SDK 26.4 disponível |
+| Hardware | Apple Silicon (arm64) | Build arm64 nativo |
+| macOS | 26 | SDK 26 disponível |
 | Xcode | **Não instalado** (só Command Line Tools) | Projeto em **Swift Package Manager**; o `.app` é montado por script (`scripts/build-app.sh`). Xcode não é necessário. |
-| Swift | 6.3.1 | Swift 6, concorrência estrita |
+| Swift | 6.x | Swift 6, concorrência estrita |
 | XCTest | **Indisponível** nas CLT | Testes com **Swift Testing** (`import Testing`), que está nas CLT mas fora do caminho padrão — `scripts/test.sh` passa os caminhos. |
 | rsync | `/usr/bin/rsync` = **openrsync**, protocolo 29 | Ver §5 — reprovado como motor. |
-| Dispositivo real | `/Volumes/NVMe` (APFS, 477 GB) | **Nunca usado em testes destrutivos.** Testes usam imagens de disco (`hdiutil`). |
+| Dispositivo real | SSD pessoal do desenvolvedor (APFS) | **Nunca usado em testes destrutivos.** Testes usam imagens de disco (`hdiutil`). |
 
 ## 3. Versão mínima do macOS: 14.0 (Sonoma)
 
@@ -164,6 +164,7 @@ rsync não oferece com garantia.
 | D23 | Identidade da pasta de destino (`destinationStamp` = inode + data de criação) (1.0.5) | Fora de `Mirror/`, a pasta da associação pode ser apagada e recriada, ou substituída por outra, pelo usuário. Uma pasta diferente com arquivos **nunca** é espelhada por cima: o trabalho para, nada é alterado e o usuário decide ("Usar esta pasta mesmo assim", com todas as exclusões retidas para confirmação, ou "Alterar destino…"). Pasta nova com arquivos alheios nunca é adotada sem consentimento explícito. Verificado (1.0.5): o inode de uma pasta é estável entre montagens em APFS e exFAT e muda quando ela é recriada. |
 | D24 | Área de controle fixa em `Mirror/.mirror` (1.0.5) | Marcador de identidade e temporários continuam na pasta `Mirror`, mesmo quando nenhuma cópia fica nela: identidade do dispositivo e `rename(2)` atômico (mesmo volume) inalterados. Migração da 1.0.4 é nula: os campos novos são opcionais, e associações antigas continuam em `Mirror/<nome>` sem mover, renomear ou recopiar nada. |
 | D25 | Mudança de destino preserva a cópia antiga (1.0.5) | A associação antiga é suspensa, o novo caminho validado, e a cópia anterior nunca é movida nem apagada: apenas deixa de ser atualizada. Em APFS, a cópia anterior pode ser reaproveitada por `clonefile(2)` (sem gravar dados; clone em `.mirror/tmp`, depois `renameatx_np(RENAME_EXCL)`), e a passada completa seguinte reconcilia. Em exFAT/FAT a nova cópia vem do Mac. |
+| D26 | Associações autorizadas por dispositivo (1.0.6) | Conectar um dispositivo não autoriza nada. Escolhê-lo autoriza só o dispositivo. Cada pasta precisa ser autorizada nele, com a escolha do destino (`awaitingAuthorization`). O marcador de cada dispositivo guarda as associações autorizadas nele, e voltar a um dispositivo restaura os destinos que ele registra para esta configuração (pelo `id` da pasta). Pasta não autorizada não é agendada, não é registrada no marcador e não tem destino exibido. |
 | D19 | Detecção dirigida por `ctime` + verificação de integridade por pasta, retomável por caminho (1.0.2) | Reescritas com mesmo tamanho e data são achadas na reconciliação seguinte sem ler arquivos inalterados; a verificação semanal continua como rede de proteção, inclusive em exFAT/FAT32 (AUDIT-3 C-06/C-07). Sem índice persistente de arquivos (D5 mantida). |
 
 ## 8. Estrutura no dispositivo

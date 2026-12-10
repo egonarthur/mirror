@@ -399,3 +399,107 @@ struct CustomDestinationDiskTests {
         h.service.stop()
     }
 }
+
+@Suite("Autorização por dispositivo e espaço (1.0.6)", .serialized, .enabled(if: customDiskTests))
+struct DeviceAuthorizationDiskTests {
+
+    @Test("Conectar ou escolher outro dispositivo nunca copia pastas sem autorização; cada dispositivo tem suas associações",
+          .timeLimit(.minutes(4)))
+    func perDeviceAuthorization() throws {
+        let h = try ServiceHarness()
+        let a = try DiskImage(fs: "APFS", name: "MirrorA-\(Int.random(in: 1000...9999))", in: h.base)
+        let b = try DiskImage(fs: "APFS", name: "MirrorB-\(Int.random(in: 1000...9999))", in: h.base)
+        let other = try DiskImage(fs: "ExFAT", name: "OUT\(Int.random(in: 100...999))", in: h.base)
+        let ma = a.mountPath!, mb = b.mountPath!, mo = other.mountPath!
+        h.put(mb + "/Pessoal/b.txt", "pessoal")
+        h.put(mo + "/Mirror/x.txt", "pen-drive de outra finalidade")
+        h.volumes.set([ma])
+        h.service.start()
+        h.write("t.txt", "t")
+        let fotos = h.makeSource("Fotos")
+        h.put(fotos + "/f.txt", "f")
+        h.choose(ma)
+        #expect(h.add([FolderRequest(path: h.source)]) == [.added(name: "Trabalho")])
+        #expect(h.add([FolderRequest(path: fotos, choice: DestinationChoice(base: ""))]) == [.added(name: "Fotos")])
+        h.waitFor("synced on A") { $0.overall == .synced && $0.folders.count == 2 }
+
+        // Other devices connected for other purposes: never touched, even one with a "Mirror" folder.
+        let otherBefore = Sandbox.fingerprint(mo)
+        let bBefore = Sandbox.fingerprint(mb)
+        h.volumes.set([ma, mb, mo])
+        h.service.simulate(.volumeMounted(mb))
+        h.service.simulate(.volumeMounted(mo))
+        h.service.syncNow()
+        h.waitFor("synced with others connected") { $0.overall == .synced }
+        #expect(Sandbox.fingerprint(mo) == otherBefore)
+        #expect(Sandbox.fingerprint(mb) == bBefore)
+
+        // The user chooses B: the device is authorized, the folders are not.
+        h.choose(mb)
+        let snap = h.waitFor("awaiting on B") { s in s.device?.isConnected == true && s.folders.allSatisfy { $0.status == .awaitingAuthorization } }
+        #expect(snap.overall == .attention)
+        #expect(snap.folders.allSatisfy { $0.destinationPath == nil })
+        h.write("novo.txt", "n", age: 5)
+        h.service.syncNow()
+        Thread.sleep(forTimeInterval: 2)
+        let onB = (FileManager.default.subpaths(atPath: mb) ?? []).filter { !$0.hasPrefix("Mirror/.mirror") && !$0.hasPrefix(".") }
+        #expect(Set(onB) == ["Pessoal", "Pessoal/b.txt", "Mirror"], "nothing copied without authorization: \(onB)")
+        #expect(DestinationValidator.readMarker(volumePath: mb, rootName: "Mirror")?.folders.isEmpty == true, "not registered on B")
+
+        // Authorizing one folder on B (its own place there); the other stays waiting.
+        let trabalho = snap.folders.first { $0.name == "Trabalho" }!.id
+        let plan = h.planChange(trabalho, DestinationChoice(base: "Pessoal"))!
+        #expect(plan.oldDisplayPath.isEmpty && !plan.canReuseCopy, "no old copy on B")
+        #expect(h.change(trabalho, DestinationChoice(base: "Pessoal")) == nil)
+        h.waitFor("Trabalho on B") { s in s.folders.first { $0.id == trabalho }?.status == .synced }
+        #expect(FileManager.default.fileExists(atPath: mb + "/Pessoal/Trabalho/novo.txt"))
+        #expect(!FileManager.default.fileExists(atPath: mb + "/Fotos"))
+        #expect(h.service.currentSnapshot().folders.first { $0.name == "Fotos" }?.status == .awaitingAuthorization)
+
+        // Back to A: both were authorized there and keep their places; nothing new is created on A's root.
+        h.choose(ma)
+        let back = h.waitFor("back on A") { s in s.overall == .synced && s.folders.allSatisfy { $0.status == .synced } }
+        #expect(Set(back.folders.compactMap(\.destinationPath)) == [ma + "/Mirror/Trabalho", ma + "/Fotos"])
+        #expect(FileManager.default.fileExists(atPath: ma + "/Mirror/Trabalho/novo.txt"))
+        #expect(Sandbox.fingerprint(mo) == otherBefore)
+        h.service.stop()
+    }
+
+    @Test("Primeira cópia: espaço do Mirror, falta copiar e livre após concluir, sem varreduras extras", .timeLimit(.minutes(3)))
+    func storageDuringFirstCopy() throws {
+        let h = try ServiceHarness()
+        let img = try DiskImage(fs: "APFS", name: "MirrorST-\(Int.random(in: 1000...9999))", sizeMB: 900, in: h.base)
+        let mp = img.mountPath!
+        h.volumes.set([mp])
+        h.service.start()
+        h.choose(mp)
+        h.waitFor("ready") { $0.device?.isConnected == true }
+        let total: Int64 = 60 * (10 << 20)
+        for i in 0..<60 {
+            let p = h.source + "/f\(i).bin"
+            FileManager.default.createFile(atPath: p, contents: Data(repeating: UInt8(i), count: 10 << 20))
+            let t = Date().addingTimeInterval(-60).timeIntervalSince1970
+            var times = [timespec(tv_sec: Int(t), tv_nsec: 0), timespec(tv_sec: Int(t), tv_nsec: 0)]
+            utimensat(AT_FDCWD, p, &times, 0)
+        }
+        #expect(h.add([FolderRequest(path: h.source)]) == [.added(name: "Trabalho")])
+        let id = h.waitFor("added") { $0.folders.count == 1 }.folders[0].id
+        h.waitFor("estimate") { ($0.device?.storage?.pendingEstimate ?? 0) == total || $0.folders.first?.initialDone == true }
+        // Interrupted first copy: what was written counts as Mirror's, the rest as still to copy.
+        #expect(h.waitForFile(mp + "/Mirror/Trabalho/f3.bin"))
+        h.service.setFolderPaused(id, true)
+        let paused = h.waitFor("paused") { $0.folders.first?.status == .paused && $0.progress == nil }
+        let copiedFiles = ((try? FileManager.default.contentsOfDirectory(atPath: mp + "/Mirror/Trabalho")) ?? []).filter { $0.hasSuffix(".bin") }.count
+        if copiedFiles < 60, let st = paused.device?.storage {
+            #expect(st.managedEstimate >= Int64(copiedFiles) * (10 << 20))
+            #expect(st.pendingEstimate == total - st.managedEstimate)
+            #expect(st.freeAfterEstimate == st.free - st.pendingEstimate)
+        } else {
+            Issue.record("first copy finished before the pause (\(copiedFiles) files): partial state not exercised")
+        }
+        h.service.setFolderPaused(id, false)
+        let done = h.waitFor("synced", timeout: 90) { $0.overall == .synced && ($0.device?.storage?.pendingEstimate ?? 1) == 0 }
+        #expect((done.device?.storage?.managedEstimate ?? 0) >= total)
+        h.service.stop()
+    }
+}

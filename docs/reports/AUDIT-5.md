@@ -68,7 +68,7 @@ Proteções anteriores mantidas sem alteração:
   - O espaço das cópias é estimado pelas passadas completas: tamanhos arredondados à unidade de
     alocação, mais uma unidade por pasta.
   - Durante a primeira cópia, a parte já gravada aparece em "outros".
-- **Dispositivo usado com outro destino.** Escolher outro dispositivo faz as associações com destino
-  personalizado voltarem para `Mirror/<nome>` nele, a menos que o marcador dele já registre outro
-  destino para elas.
+- ~~**Dispositivo usado com outro destino.** Escolher outro dispositivo fazia as associações voltarem
+  para `Mirror/<nome>` nele.~~ Corrigido na 1.0.6: cada pasta precisa ser autorizada em cada dispositivo
+  (D26).
 - **Homologação física.** Os roteiros M15 e M16 ainda não foram executados.

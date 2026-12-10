@@ -53,6 +53,8 @@ public enum OverallStatus: String, Sendable, Hashable {
 
 public enum FolderStatus: String, Sendable, Hashable {
     case synced, syncing, initialCopy, pending, waitingDevice, waitingFile, paused, sourceUnavailable, needsConfirmation, attention, partial
+    /// Not yet authorized on the current device (1.0.6).
+    case awaitingAuthorization
 
     public var title: String {
         switch self {
@@ -67,6 +69,7 @@ public enum FolderStatus: String, Sendable, Hashable {
         case .needsConfirmation: return "Confirmação necessária"
         case .attention: return "Atenção necessária"
         case .partial: return "Sincronizada parcialmente"
+        case .awaitingAuthorization: return "Aguardando autorização"
         }
     }
 
@@ -80,6 +83,7 @@ public enum FolderStatus: String, Sendable, Hashable {
         case .sourceUnavailable: return "folder.badge.questionmark"
         case .needsConfirmation, .attention: return "exclamationmark.triangle.fill"
         case .partial: return "checkmark.circle.badge.questionmark"
+        case .awaitingAuthorization: return "lock.circle"
         }
     }
 }

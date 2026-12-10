@@ -87,7 +87,7 @@ struct RootView: View {
 
     private func badge(for section: AppSection) -> Int {
         switch section {
-        case .folders: return model.snapshot.folders.filter { [.attention, .needsConfirmation, .sourceUnavailable].contains($0.status) }.count
+        case .folders: return model.snapshot.folders.filter { [.attention, .needsConfirmation, .sourceUnavailable, .awaitingAuthorization].contains($0.status) }.count
         default: return 0
         }
     }

@@ -319,17 +319,26 @@ public final class MirrorService: @unchecked Sendable {
                         var s = store.stats(folderID: f.id)
                         s.initialDone = false
                         store.saveStats(folderID: f.id, s)
+                        // Space figures belong to the previous device.
+                        store.setMeta(Self.allocatedKey(f.id), nil)
+                        store.setMeta(Self.copiedKey(f.id), nil)
                         guard let i = config.folders.firstIndex(where: { $0.id == f.id }) else { continue }
                         // Reuse the places already registered on this device for the same folders. A folder never
                         // registered there goes to the new device's Mirror folder: a custom place chosen on another
                         // device means nothing here.
+                        // Each device has its own authorized associations: a folder already registered on this
+                        // device (by this configuration) keeps its place there; any other one waits for the
+                        // user to choose its destination on this device. Choosing a device never starts copying
+                        // folders onto it by itself.
                         if let entry = marker.folders.first(where: { $0.id == f.id }) {
                             config.folders[i].destinationName = entry.destinationName
                             config.folders[i].destinationPath = entry.destinationPath
                             config.folders[i].destinationStamp = entry.destinationStamp
+                            config.folders[i].awaitingAuthorization = nil
                         } else {
                             config.folders[i].destinationPath = nil
                             config.folders[i].destinationStamp = nil
+                            config.folders[i].awaitingAuthorization = true
                         }
                         runtime[f.id]?.cloneFrom = nil
                         runtime[f.id]?.destinationReplaced = false
@@ -425,6 +434,7 @@ public final class MirrorService: @unchecked Sendable {
             store.setMeta(Self.auditDoneKey(id), nil)
             store.setMeta(Self.allocatedKey(id), nil)
             store.setMeta(Self.estimateKey(id), nil)
+            store.setMeta(Self.copiedKey(id), nil)
             config.foldersUnderReview?.removeAll { $0 == id }
             if case .ready(let ctx) = device { updateMarker(ctx) }
             store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: f.displayName,
@@ -543,7 +553,7 @@ public final class MirrorService: @unchecked Sendable {
 
     public func runIntegrityAudit() {
         control.async { [self] in
-            for f in config.folders where !f.isPaused { runtime[f.id]?.auditRequested = true }
+            for f in config.folders where f.isActive { runtime[f.id]?.auditRequested = true }
             publishSoon(); kick()
         }
     }
@@ -717,7 +727,7 @@ public final class MirrorService: @unchecked Sendable {
         for f in folders where !registered.contains(f.id) {
             facts.unregistered.insert(f.id)
             // Folders with an explicit destination are protected by their directory's stamp instead.
-            guard f.destinationPath == nil, nonEmptyCount(ctx.rootPath + "/" + f.destinationName) != nil else { continue }
+            guard f.destinationPath == nil, !f.isAwaitingAuthorization, nonEmptyCount(ctx.rootPath + "/" + f.destinationName) != nil else { continue }
             var name = f.destinationName
             while FileManager.default.fileExists(atPath: ctx.rootPath + "/" + name) {
                 taken.append(name)
@@ -746,7 +756,7 @@ public final class MirrorService: @unchecked Sendable {
     /// Registers the configured folders in the device's marker (through the gate).
     private func updateMarker(_ ctx: DestinationContext) {
         guard let dest = config.destination else { return }
-        let folders = config.folders
+        let folders = config.folders.filter { !$0.isAwaitingAuthorization }
         let result: String?? = gate.run {
             var marker = DestinationValidator.readMarker(volumePath: ctx.volumePath, rootName: dest.rootName) ?? VolumeMarker(token: dest.token)
             guard marker.token == dest.token else { return nil }
@@ -968,7 +978,7 @@ public final class MirrorService: @unchecked Sendable {
         func wake(_ d: Date) { nextWake = min(nextWake ?? d, d) }
 
         // 1. Folders that need a full reconciliation (startup, reconnection, wake, settings, periodic).
-        for f in config.folders where !f.isPaused {
+        for f in config.folders where f.isActive {
             guard let rt = runtime[f.id], rt.needsFull, rt.held == nil else { continue }
             if let retry = rt.sourceRetryAt, retry > now { wake(retry); continue }
             startSync(f, scopes: [.full], full: true, ctx: ctx)
@@ -977,7 +987,7 @@ public final class MirrorService: @unchecked Sendable {
         // 2. Event-driven scopes, after the quiet period.
         // The folder that has waited longest goes first, so continuous churn in one folder never starves others.
         var dueFolder: (FolderMapping, Date)?
-        for f in config.folders where !f.isPaused {
+        for f in config.folders where f.isActive {
             guard let rt = runtime[f.id], !rt.dirty.isEmpty, rt.sourceProblem == nil else { continue }
             let due = min((rt.lastEventAt ?? now).addingTimeInterval(env.debounce), (rt.firstDirtyAt ?? now).addingTimeInterval(env.maxDebounce))
             if due <= now {
@@ -992,7 +1002,7 @@ public final class MirrorService: @unchecked Sendable {
             return
         }
         // 3. Retries of pending items (bounded query: only what is due, plus the next due date).
-        let runnable = Set(config.folders.filter { !$0.isPaused && runtime[$0.id]?.sourceProblem == nil }.map(\.id))
+        let runnable = Set(config.folders.filter { $0.isActive && runtime[$0.id]?.sourceProblem == nil }.map(\.id))
         var dueScopes: [UUID: Set<SyncScope>] = [:]
         for issue in store.dueIssues(now: now, limit: 500) where runnable.contains(issue.folderID) {
             guard let f = config.folders.first(where: { $0.id == issue.folderID }) else { continue }
@@ -1037,7 +1047,7 @@ public final class MirrorService: @unchecked Sendable {
     }
 
     private func auditEligible(_ f: FolderMapping) -> Bool {
-        guard !f.isPaused, let rt = runtime[f.id] else { return false }
+        guard f.isActive, let rt = runtime[f.id] else { return false }
         return rt.verified && rt.held == nil && rt.sourceProblem == nil
     }
 
@@ -1122,6 +1132,10 @@ public final class MirrorService: @unchecked Sendable {
         store.tech(.info, "job", "end #\(gen) \(f.displayName): \(outcome.end) changes=\(outcome.changes) failures=\(outcome.failures) \(outcome.durationMs)ms")
         guard var rt = runtime[f.id] else { kick(); return }
         recordDestinationState(f, outcome: outcome, rt: &rt)
+        if outcome.bytes > 0, store.meta(Self.allocatedKey(f.id)) == nil {
+            let copied = (store.meta(Self.copiedKey(f.id)).flatMap(Int64.init) ?? 0) + outcome.bytes
+            store.setMeta(Self.copiedKey(f.id), String(copied))
+        }
 
         func requeue() {
             if full { rt.needsFull = true } else { rt.dirty.formUnion(scopes); rt.firstDirtyAt = rt.firstDirtyAt ?? Date() }
@@ -1153,8 +1167,9 @@ public final class MirrorService: @unchecked Sendable {
             if full {
                 if outcome.heldDeletion == nil && !outcome.destinationReplaced { rt.verified = true }
                 if let scan = outcome.fullScan { stats.fileCount = scan.files; stats.totalBytes = scan.bytes }
-                if let allocated = outcome.fullScanAllocated, outcome.failures == 0, outcome.heldDeletion == nil {
+                if let allocated = outcome.fullScanAllocated {
                     store.setMeta(Self.allocatedKey(f.id), String(allocated))
+                    store.setMeta(Self.copiedKey(f.id), nil)
                 }
                 if firstCopy, store.meta(Self.auditDoneKey(f.id)) == nil {
                     // Just written: the first content check is due a week from now, like the others.
@@ -1554,7 +1569,8 @@ public final class MirrorService: @unchecked Sendable {
             var status: FolderStatus
             var detail: String?
             let running = job?.folderID == f.id && job?.isAudit == false
-            if f.isPaused { status = .paused }
+            if f.isAwaitingAuthorization { status = .awaitingAuthorization; detail = "Escolha onde ela fica neste dispositivo. Nada é copiado para ele antes disso." }
+            else if f.isPaused { status = .paused }
             else if rt.held != nil { status = .needsConfirmation; detail = "\(rt.held!.count) exclusões aguardam confirmação." }
             else if let p = rt.sourceProblem { status = .sourceUnavailable; detail = p.message }
             else if rt.destinationReplaced { status = .attention; detail = "A pasta de destino tem arquivos que não foram copiados pelo Mirror. Nada foi alterado nela." }
@@ -1571,7 +1587,8 @@ public final class MirrorService: @unchecked Sendable {
             let volumeShown = currentVolume?.path ?? config.destination.map { "/Volumes/\($0.volumeName)" }
             var snap = FolderSnapshot(
                 id: f.id, name: f.displayName, sourcePath: f.sourcePath,
-                destinationPath: volumeShown.map { $0 + "/" + relative },
+                // A folder not authorized on this device has no place on it yet.
+                destinationPath: f.isAwaitingAuthorization ? nil : volumeShown.map { $0 + "/" + relative },
                 exclusions: f.exclusions, status: status, statusDetail: detail, fileCount: stats.fileCount, totalBytes: stats.totalBytes,
                 lastSuccess: stats.lastSuccess, initialDone: stats.initialDone, isPaused: f.isPaused, issueCount: issueCounts[f.id] ?? fIssues.count,
                 heldDeletion: rt.held, sourceReplaced: rt.sourceProblem?.detail.contains("replaced") ?? false)
@@ -1605,6 +1622,8 @@ public final class MirrorService: @unchecked Sendable {
             overall = .attention
             message = review ? "Exclusões aguardam sua confirmação: a configuração do Mirror foi restaurada de uma cópia de segurança."
                              : "Exclusões em grande quantidade aguardam sua confirmação."
+        } else if statuses.contains(.awaitingAuthorization) {
+            overall = .attention; message = "Autorize as pastas neste dispositivo: nada é copiado para ele antes disso."
         } else if statuses.contains(.sourceUnavailable) {
             overall = .attention; message = "Uma pasta de origem não está acessível. Nenhuma cópia foi apagada."
         } else if statuses.contains(.attention) {
@@ -1660,6 +1679,8 @@ extension String {
 extension MirrorService {
     static func allocatedKey(_ id: UUID) -> String { "storage.allocated.\(id.uuidString)" }
     static func estimateKey(_ id: UUID) -> String { "storage.estimate.\(id.uuidString)" }
+    /// Bytes written by jobs of a copy not yet completed once (first copy, or after a destination change).
+    static func copiedKey(_ id: UUID) -> String { "storage.copied.\(id.uuidString)" }
     private static let estimatorQueue = DispatchQueue(label: "mirror.estimator", qos: .utility)
 
     /// Another association's place on the device.
@@ -1686,8 +1707,10 @@ extension MirrorService {
 
     private func planInput(_ ctx: DestinationContext, excluding: UUID? = nil) -> PlanInput? {
         guard let d = config.destination else { return nil }
-        let others = config.folders.filter { $0.id != excluding }.map { Occupant(name: $0.displayName, rel: $0.relativeDestination(rootName: d.rootName)) }
-        let current = excluding.flatMap { id in config.folders.first { $0.id == id } }.map { $0.relativeDestination(rootName: d.rootName) }
+        let others = config.folders.filter { $0.id != excluding && !$0.isAwaitingAuthorization }
+            .map { Occupant(name: $0.displayName, rel: $0.relativeDestination(rootName: d.rootName)) }
+        let current = excluding.flatMap { id in config.folders.first { $0.id == id && !$0.isAwaitingAuthorization } }
+            .map { $0.relativeDestination(rootName: d.rootName) }
         return PlanInput(ctx: ctx, rootName: d.rootName, defaultBase: d.defaultBase, others: others,
                          configIDs: Set(config.folders.map(\.id)), current: current)
     }
@@ -1928,11 +1951,12 @@ extension MirrorService {
                   let input = planInput(ctx, excluding: id) else { completion(nil); return }
             let sourceBytes = store.stats(folderID: id).totalBytes
             let free = (liveVolume ?? currentVolume)?.availableCapacity
-            let oldDisplay = Self.displayPath(ctx, input.current ?? "")
+            let oldDisplay = input.current.map { Self.displayPath(ctx, $0) } ?? ""
             let result: DestinationChangePlan? = gate.run {
                 let r = Self.planOne(f.sourcePath, choice, input, marker: nil)
                 var reusable = false
-                if ctx.caps.type == "apfs", case .willCreate = r.plan.state, case .directory(let n, _) = Self.probe(ctx, input.current ?? "") { reusable = n > 0 }
+                if let cur = input.current, ctx.caps.type == "apfs", case .willCreate = r.plan.state,
+                   case .directory(let n, _) = Self.probe(ctx, cur) { reusable = n > 0 }
                 return DestinationChangePlan(plan: r.plan, oldDisplayPath: oldDisplay, canReuseCopy: reusable, sourceBytes: sourceBytes, freeBytes: free)
             }
             if result == nil { deviceNotResponding("plan change") }
@@ -1961,11 +1985,13 @@ extension MirrorService {
             if plan.needsConsent && !acceptExisting { completion("A pasta escolhida já tem arquivos. Confirme antes de usá-la."); return }
             // The old association stops now; nothing is written anywhere until the new place is in effect.
             if job?.folderID == id { job?.cancel.cancel(.configurationChanged) }
-            let oldDisplay = Self.displayPath(ctx, input.current ?? "")
+            let authorizing = f.isAwaitingAuthorization
+            let oldDisplay = input.current.map { Self.displayPath(ctx, $0) } ?? ""
             let oldAbsolute = ctx.destination(of: f)
             var m = f
             Self.assign(plan.relativePath, to: &m, rootName: rootName)
             m.destinationStamp = plan.needsConsent ? planned.stamp : nil
+            m.awaitingAuthorization = nil
             config.folders[i] = m
             let wasUnderReview = config.foldersUnderReview?.contains(id) == true
             if case .occupied = plan.state, !wasUnderReview { config.foldersUnderReview = (config.foldersUnderReview ?? []) + [id] }
@@ -1978,18 +2004,21 @@ extension MirrorService {
             var rt = runtime[id] ?? FolderRuntime()
             rt.needsFull = true; rt.verified = false; rt.held = nil; rt.approvedDeletions = 0
             rt.dirty = []; rt.firstDirtyAt = nil; rt.destinationReplaced = false
-            if case .willCreate = plan.state, reuseCopy { rt.cloneFrom = oldAbsolute } else { rt.cloneFrom = nil }
+            if case .willCreate = plan.state, reuseCopy, !authorizing { rt.cloneFrom = oldAbsolute } else { rt.cloneFrom = nil }
             runtime[id] = rt
             var stats = store.stats(folderID: id); stats.initialDone = false; store.saveStats(folderID: id, stats)
             store.removeIssues(folderID: id)
             store.setMeta(Self.auditKey(id), nil)
             store.setMeta(Self.auditDoneKey(id), nil)
             store.setMeta(Self.allocatedKey(id), nil)
+            store.setMeta(Self.copiedKey(id), nil)
             updateMarker(ctx)
             store.tech(.info, "config", "destination of \(f.displayName): \(input.current ?? "-") -> \(plan.relativePath) reuse=\(reuseCopy)")
             store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: f.displayName, sourcePath: f.sourcePath,
                                        destinationPath: plan.displayPath,
-                                       message: "O destino de \(f.displayName) mudou para \(plan.displayPath). A cópia anterior foi mantida em \(oldDisplay)."))
+                                       message: authorizing
+                                        ? "\(f.displayName) foi autorizada neste dispositivo. A cópia fica em \(plan.displayPath)."
+                                        : "O destino de \(f.displayName) mudou para \(plan.displayPath). A cópia anterior foi mantida em \(oldDisplay)."))
             afterFolderChange()
             completion(nil)
         }
@@ -2099,11 +2128,26 @@ extension MirrorService {
             let estimate = store.meta(Self.estimateKey(f.id)).flatMap(Int64.init)
             let size = f.totalBytes > 0 ? f.totalBytes : (estimate ?? 0)
             sources += size
-            if let d = f.destinationEstimate { managed += d } else { pending += size }
+            if let d = f.destinationEstimate { managed += d }
+            else if f.status != .awaitingAuthorization { pending += size }
         }
+        // First copies: what the jobs already wrote (persisted per job, plus the running job's live count).
+        for f in folders where f.destinationEstimate == nil && f.status != .awaitingAuthorization {
+            var copied = store.meta(Self.copiedKey(f.id)).flatMap(Int64.init) ?? 0
+            if let j = job, j.folderID == f.id, !j.isAudit {
+                let p = progress.snapshot
+                copied += p.bytesDone + p.currentItemCopied
+            }
+            let size = f.totalBytes > 0 ? f.totalBytes : (store.meta(Self.estimateKey(f.id)).flatMap(Int64.init) ?? 0)
+            managed += copied
+            pending -= min(copied, size)
+        }
+        // The volume's figures are refreshed by the health check (every 30 s), while the copies' share moves
+        // with each file: Mirror's share is never cut down to a stale "used"; the rest of "used" is other files.
         let used = max(0, vol.totalCapacity - vol.availableCapacity)
-        managed = min(managed, used)
+        managed = min(managed, vol.totalCapacity)
+        pending = max(0, pending)
         return StorageSummary(capacity: vol.totalCapacity, free: vol.availableCapacity, managedEstimate: managed,
-                              otherEstimate: used - managed, sourcesBytes: sources, pendingEstimate: pending)
+                              otherEstimate: max(0, used - managed), sourcesBytes: sources, pendingEstimate: pending)
     }
 }

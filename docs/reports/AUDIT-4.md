@@ -9,7 +9,7 @@ Método:
 - dois experimentos em imagens de disco descartáveis (`hdiutil`);
 - suíte completa de regressão.
 
-Nada foi testado com hardware físico, desligamento real, repouso real ou o dispositivo `/Volumes/NVMe`.
+Nada foi testado com hardware físico, desligamento real, repouso real ou o SSD pessoal do desenvolvedor.
 
 **Princípio registrado como regra permanente** (ARCHITECTURE §1, CLAUDE.md): *a indisponibilidade de
 um dispositivo ou diretório jamais deve ser interpretada como ausência legítima de seus arquivos.*
@@ -242,4 +242,4 @@ Conferido no `build/Mirror.app` 1.0.4 e no app dentro do DMG (mesmo CDHash):
   - Testes de serviço usam imagens `hdiutil` descartáveis, um diretório de suporte temporário e
     preferências em arquivo dentro desse diretório.
 - **Ações reais não executadas:** nenhuma desconexão, ejeção de disco real, repouso, reinício ou
-  desligamento do Mac. `/Volumes/NVMe` não foi usado.
+  desligamento do Mac. O SSD pessoal do desenvolvedor não foi usado.

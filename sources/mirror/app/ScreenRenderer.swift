@@ -23,6 +23,7 @@ enum ScreenRenderer {
         render(MenuBarView().environment(model), size: NSSize(width: 300, height: 360), to: "\(dir)/menubar\(suffix).png")
         let setup = AppModel(fixedSnapshot: samples()[0].1)
         render(DeviceSetupView().environment(setup), size: NSSize(width: 560, height: 420), to: "\(dir)/device-setup\(suffix).png")
+        renderDestinations(dir: dir, suffix: suffix)
         exit(0)
     }
 
@@ -40,12 +41,82 @@ enum ScreenRenderer {
         print(path)
     }
 
+    /// Fictitious paths only: rendered images never show the real home folder.
+    static let sampleHome = "/Users/usuario"
+    static let sampleVolume = "/Volumes/SSD Externo"
+
+    // MARK: Destinations (1.0.6): fixed plans, no service, no device.
+
+    private static func renderDestinations(dir: String, suffix: String) {
+        var snap = samples()[1].1
+        let vol = sampleVolume
+        snap.device?.storage = StorageSummary(capacity: 1_000_000_000_000, free: 388_000_000_000, managedEstimate: 171_000_000_000,
+                                              otherEstimate: 441_000_000_000, sourcesBytes: 205_000_000_000, pendingEstimate: 34_000_000_000)
+        let src = sampleHome + "/Projetos"
+        func plan(_ rel: String, _ state: DestinationPlan.State, suggestion: DestinationChoice? = nil) -> DestinationPlan {
+            DestinationPlan(sourcePath: src, relativePath: rel, displayPath: vol + "/" + rel, state: state, suggestion: suggestion)
+        }
+        let estimate = SourceEstimate(files: 96_120, bytes: 18_500_000_000, complete: true)
+        let request = AppModel.AddRequest(paths: [src])
+        let adds: [(String, SheetPreview)] = [
+            ("add-mirror", SheetPreview(option: .mirror, plans: [plan("Mirror/Projetos", .willCreate)], estimate: estimate)),
+            ("add-root", SheetPreview(option: .root, plans: [plan("Projetos", .willCreate)], estimate: estimate)),
+            ("add-custom", SheetPreview(option: .custom("Backup Mac"), plans: [plan("Backup Mac/Projetos", .willCreate)], estimate: estimate)),
+            ("add-custom-created-empty", SheetPreview(option: .custom("Backup Mac/Projetos"), direct: true,
+                                                      plans: [plan("Backup Mac/Projetos", .empty)], estimate: estimate)),
+            ("add-occupied", SheetPreview(option: .custom("Backup Mac"), direct: true,
+                                          plans: [plan("Backup Mac", .occupied(items: 12), suggestion: DestinationChoice(base: "Backup Mac"))], estimate: estimate)),
+            ("add-occupied-accepted", SheetPreview(option: .custom("Backup Mac"), direct: true,
+                                                   plans: [plan("Backup Mac", .occupied(items: 12), suggestion: DestinationChoice(base: "Backup Mac"))],
+                                                   estimate: estimate, accepted: true)),
+            ("add-conflict", SheetPreview(option: .custom("Fotos"), direct: true, plans: [plan("Fotos", .invalid("Esse destino já é usado por Fotos."))], estimate: estimate)),
+            ("add-no-space", SheetPreview(option: .root, plans: [plan("Projetos", .willCreate)],
+                                          estimate: SourceEstimate(files: 96_120, bytes: 700_000_000_000, complete: false))),
+        ]
+        for (name, preview) in adds {
+            let model = AppModel(fixedSnapshot: snap)
+            render(AddFoldersSheet(request: request, preview: preview).environment(model), size: NSSize(width: 520, height: 640),
+                   to: "\(dir)/\(name)\(suffix).png")
+        }
+        let folder = snap.folders[1]
+        let change = DestinationChangePlan(plan: plan("Backup Mac/Projetos", .willCreate), oldDisplayPath: vol + "/Mirror/Projetos",
+                                           canReuseCopy: true, sourceBytes: 18_500_000_000, freeBytes: 388_000_000_000)
+        render(ChangeDestinationSheet(folder: folder, preview: SheetPreview(option: .custom("Backup Mac"), change: change))
+                .environment(AppModel(fixedSnapshot: snap)), size: NSSize(width: 540, height: 560), to: "\(dir)/change-destination\(suffix).png")
+        var pending = folder
+        pending.status = .awaitingAuthorization
+        let authorize = DestinationChangePlan(plan: plan("Mirror/Projetos", .willCreate), oldDisplayPath: "", canReuseCopy: false,
+                                              sourceBytes: 18_500_000_000, freeBytes: 388_000_000_000)
+        render(ChangeDestinationSheet(folder: pending, preview: SheetPreview(option: .mirror, change: authorize))
+                .environment(AppModel(fixedSnapshot: snap)), size: NSSize(width: 540, height: 520), to: "\(dir)/authorize-device\(suffix).png")
+
+        // Overview and folders: custom destinations, a first copy in progress, a folder awaiting authorization,
+        // a replaced destination.
+        var decisions = snap
+        decisions.overall = .attention
+        decisions.message = "Autorize as pastas neste dispositivo: nada é copiado para ele antes disso."
+        decisions.folders[0].destinationPath = vol + "/Documents"
+        decisions.folders[1].status = .awaitingAuthorization
+        decisions.folders[1].destinationPath = nil
+        decisions.device?.defaultFolder = "Backup Mac"
+        decisions.folders[1].statusDetail = "Escolha onde ela fica neste dispositivo. Nada é copiado para ele antes disso."
+        decisions.folders[2].destinationPath = vol + "/Backup Mac/Fotos"
+        decisions.folders[2].destinationReplaced = true
+        decisions.folders[2].status = .attention
+        for (name, section, height) in [("overview-destinations", AppSection.overview, 760.0), ("folders-destinations", .folders, 760),
+                                        ("settings-destinations", .settings, 1500)] {
+            let model = AppModel(fixedSnapshot: decisions)
+            model.section = section
+            render(RootView().environment(model).frame(width: 980, height: height), size: NSSize(width: 980, height: height), to: "\(dir)/\(name)\(suffix).png")
+        }
+    }
+
     private static func samples() -> [(String, StatusSnapshot, AppSection)] {
-        let vol = VolumeInfo(path: "/Volumes/SSD Externo", name: "SSD Externo", uuid: "1DDD59D9-5C51-3B83-877E-F8B7AD61C0F0",
+        let vol = VolumeInfo(path: sampleVolume, name: "SSD Externo", uuid: "00000000-0000-4000-8000-000000000001",
                              totalCapacity: 1_000_000_000_000, availableCapacity: 612_000_000_000, fileSystemType: "apfs",
                              fileSystemDescription: "APFS", isReadOnly: false, isInternal: false, isRemovable: true,
                              isCaseSensitive: false, deviceID: 1)
-        let home = NSHomeDirectory()
+        let home = sampleHome
         func folder(_ name: String, _ status: FolderStatus, files: Int, bytes: Int64, issues: Int = 0, excl: [String] = []) -> FolderSnapshot {
             FolderSnapshot(id: UUID(), name: name, sourcePath: "\(home)/\(name)", destinationPath: "/Volumes/SSD Externo/Mirror/\(name)",
                            exclusions: excl, status: status, statusDetail: status == .attention ? "1 item(ns) precisam de atenção." : nil,

@@ -21,6 +21,9 @@ espelho > disponibilidade > velocidade**.
   destino igual, dentro ou contendo o de outra associação (comparação sem maiúsculas e com
   normalização Unicode), caminho que passe por link, nome que o formato não aceita. Conferido ao
   configurar e de novo no início de cada trabalho (`ManagedFolder.locate`, `verifyManagedArea`).
+- Dispositivo novo (1.0.6): escolher um dispositivo não copia nenhuma pasta para ele. Cada pasta
+  espera autorização ali (destino escolhido pelo usuário). Dispositivos conectados para outras
+  finalidades nunca são lidos para escrita nem alterados.
 - Pasta de destino com arquivos: nunca adotada sem consentimento. Por padrão sugere-se uma subpasta
   exclusiva. Com consentimento, a associação entra em revisão: **toda** exclusão nela espera
   confirmação.
@@ -103,3 +106,8 @@ verificação de estabilidade da origem, tamanho, `F_BARRIERFSYNC`, `rename(2)` 
 - Assinatura *ad-hoc*: o TCC associa a permissão à assinatura; **cada recompilação** pode pedir a
   permissão de novo. Documentado em `BUILD.md`.
 - Nenhum conteúdo de arquivo é registrado em log. Nenhuma rede.
+- O executável distribuído não carrega caminhos da máquina de compilação: `build-app.sh` remove o mapa
+  de depuração (`strip -S`) antes de assinar (1.0.6). Os DMGs 1.0.4 e 1.0.5 foram gerados antes disso e
+  contêm esses caminhos; não devem ser distribuídos.
+- O repositório não versiona dados reais nem segredos (`.gitignore`): configuração, banco, logs,
+  preferências, certificados e chaves.

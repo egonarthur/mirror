@@ -71,6 +71,7 @@ private struct StatusHeader: View {
 /// Decisions only the user can make: held deletions, replaced source, missing mirror area, device setup.
 private struct DecisionsSection: View {
     @Environment(AppModel.self) private var model
+    @State private var replacedToConfirm: FolderSnapshot?
 
     var body: some View {
         let snap = model.snapshot
@@ -105,10 +106,19 @@ private struct DecisionsSection: View {
                     Button("Manter cópias e pausar") { model.keepCopies(f.id) }
                 }
             }
+            let awaiting = snap.folders.filter { $0.status == .awaitingAuthorization }
+            if !awaiting.isEmpty {
+                AttentionBanner(symbol: "lock.circle", title: "Autorize as pastas em \(snap.device?.volume?.name ?? snap.device?.name ?? "este dispositivo")",
+                                message: "\(awaiting.map(\.name).joined(separator: ", ")) ainda não \(awaiting.count == 1 ? "foi autorizada" : "foram autorizadas") neste dispositivo. Nada é copiado para ele até você escolher onde cada cópia fica.") {
+                    ForEach(awaiting.prefix(3)) { f in
+                        Button("Autorizar \(f.name)…") { model.changingDestination = f }
+                    }
+                }
+            }
             ForEach(snap.folders.filter(\.destinationReplaced)) { f in
                 AttentionBanner(title: "A pasta de destino de \(f.name) mudou",
-                                message: "\(f.destinationPath ?? "A pasta de destino") contém arquivos que não foram copiados pelo Mirror: ela foi substituída ou apagada e recriada fora do app. Por segurança, nada foi alterado nela. Você pode usá-la mesmo assim (nenhuma exclusão acontecerá sem sua confirmação) ou escolher outro destino.") {
-                    Button("Usar esta pasta mesmo assim") { model.useDestinationAnyway(f.id) }
+                                message: "\(f.destinationPath ?? "A pasta de destino") contém arquivos que não foram copiados pelo Mirror: ela foi substituída ou apagada e recriada fora do app. Por segurança, nada foi alterado nela.") {
+                    Button("Usar esta pasta mesmo assim…") { replacedToConfirm = f }
                     Button("Alterar destino…") { model.changingDestination = f }
                 }
             }
@@ -118,6 +128,16 @@ private struct DecisionsSection: View {
                     Button("Usar esta pasta") { model.confirmSource(f.id) }
                 }
             }
+        }
+        .confirmationDialog("Autorizar o Mirror a gerenciar \(replacedToConfirm?.destinationPath ?? "esta pasta")?",
+                            isPresented: Binding(get: { replacedToConfirm != nil }, set: { if !$0 { replacedToConfirm = nil } }),
+                            titleVisibility: .visible) {
+            Button("Gerenciar esta pasta") {
+                if let f = replacedToConfirm { model.useDestinationAnyway(f.id) }
+                replacedToConfirm = nil
+            }
+        } message: {
+            Text("A pasta passará a ser o espelho de \(replacedToConfirm?.name ?? "") e será mantida igual à origem. Os arquivos dela que não existem na origem poderão ser excluídos, mas nenhuma exclusão acontecerá sem a sua confirmação. Se quiser preservar esses arquivos, escolha \"Alterar destino…\" e use uma subpasta exclusiva.")
         }
     }
 }

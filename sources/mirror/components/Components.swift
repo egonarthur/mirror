@@ -67,7 +67,7 @@ extension FolderStatus {
         case .syncing, .initialCopy, .pending: return .accentColor
         case .waitingFile, .partial: return .orange
         case .waitingDevice, .paused: return .secondary
-        case .sourceUnavailable, .needsConfirmation, .attention: return .orange
+        case .sourceUnavailable, .needsConfirmation, .attention, .awaitingAuthorization: return .orange
         }
     }
 }
@@ -149,12 +149,23 @@ struct StorageBar: View {
                 .clipShape(Capsule())
             }
             .frame(height: 8)
-            HStack(spacing: 14) {
-                legend(.accentColor, "Mirror ≈ \(Fmt.bytes(storage.managedEstimate))")
-                legend(.secondary.opacity(0.45), "Outros ≈ \(Fmt.bytes(storage.otherEstimate))")
-                legend(Color.secondary.opacity(0.15), "Livre \(Fmt.bytes(storage.free)) de \(Fmt.bytes(storage.capacity))")
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 3) {
+                GridRow {
+                    legend(.accentColor, "Usado pelo Mirror", "≈ \(Fmt.bytes(storage.managedEstimate))")
+                    legend(.secondary.opacity(0.45), "Outros arquivos", "≈ \(Fmt.bytes(storage.otherEstimate))")
+                    legend(Color.secondary.opacity(0.15), "Livre agora", "\(Fmt.bytes(storage.free)) de \(Fmt.bytes(storage.capacity))")
+                }
+                if storage.pendingEstimate > 0 {
+                    GridRow {
+                        legend(.clear, "Falta copiar", "≈ \(Fmt.bytes(storage.pendingEstimate))")
+                        legend(.clear, storage.freeAfterEstimate >= 0 ? "Livre após concluir" : "Espaço insuficiente",
+                               storage.freeAfterEstimate >= 0 ? "≈ \(Fmt.bytes(storage.freeAfterEstimate))" : "faltam ≈ \(Fmt.bytes(-storage.freeAfterEstimate))")
+                            .foregroundStyle(storage.freeAfterEstimate >= 0 ? Color.secondary : Color.orange)
+                        Color.clear.frame(height: 1)
+                    }
+                }
             }
-            Text(detail)
+            Text("Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes)). Valores com ≈ são estimados a partir das sincronizações, sem varreduras extras.")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -162,16 +173,10 @@ struct StorageBar: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var detail: String {
-        var parts = ["Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes))"]
-        if storage.pendingEstimate > 0 { parts.append("ainda a copiar ≈ \(Fmt.bytes(storage.pendingEstimate))") }
-        return parts.joined(separator: " · ") + " (valores com ≈ são estimados)"
-    }
-
-    private func legend(_ color: Color, _ text: String) -> some View {
+    private func legend(_ color: Color, _ title: String, _ value: String) -> some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 7, height: 7)
-            Text(text)
+            Text(title + ": ").foregroundStyle(.secondary) + Text(value).foregroundStyle(.primary)
         }
     }
 }

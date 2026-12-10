@@ -58,6 +58,9 @@ struct DeviceSetupView: View {
         if model.snapshot.device != nil, let p = pending, !isCurrent(p) {
             s += "\n\nO dispositivo atual deixará de ser usado; os arquivos que já estão nele serão mantidos."
         }
+        if !model.snapshot.folders.isEmpty, let p = pending, !isCurrent(p) {
+            s += "\n\nNenhuma pasta será copiada para ele automaticamente: cada pasta precisa da sua autorização neste dispositivo, com a escolha de onde a cópia fica. Pastas já autorizadas nele antes continuam nos mesmos lugares."
+        }
         if let note = pending?.capabilities.limitationNote { s += "\n\n" + note }
         return s
     }

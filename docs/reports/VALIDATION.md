@@ -1,5 +1,73 @@
 # Relatório de validação
 
+## Versão 1.0.6 — autorização por dispositivo (2026-12-10)
+
+### Executado de fato
+- **Bateria completa** `scripts/test.sh --disk`:
+  - `Test run with 128 tests in 18 suites passed`;
+  - **124 aprovados, 4 pulados por desenho** (resistência e benchmarks), **0 falhas**, 0 avisos.
+- **Novos testes:** `perDeviceAuthorization` e `storageDuringFirstCopy`.
+- **Telas:** renderizadas fora da tela pelo modo de depuração `--render-screens`, com dados fixos e
+  sem serviço, e conferidas visualmente:
+  - adicionar (pasta Mirror, raiz, pasta personalizada, pasta criada e vazia, pasta ocupada sem e com
+    autorização, conflito, espaço insuficiente);
+  - alterar destino e autorizar no dispositivo;
+  - Visão geral com barra de espaço e avisos;
+  - Pastas;
+  - Ajustes com a pasta padrão.
+
+  O exame corrigiu três problemas:
+  - o botão de subpasta recomendada não aparecia;
+  - o texto prometia confirmação "item a item";
+  - uma pasta não autorizada exibia um destino.
+- **Isolamento conferido ao final:**
+  - nenhuma imagem montada;
+  - nenhum `mirror-*` temporário;
+  - nenhum arquivo novo em `~/Library/Preferences`;
+  - preferências e configuração reais com as mesmas datas antes e depois da renderização.
+- **Entregáveis:** `build/Mirror.app` 1.0.6 e `dist/Mirror-1.0.6.dmg`, verificados pelo `make-dmg.sh`.
+  - Refeito após a auditoria (sem mapa de depuração): build 202612102031, CDHash
+    `bcfc6c9b43a7109f4fbd4ecb23772a8709965984`, SHA-256
+    `d7668972beda5c46aa047d71e582d8fe7da851f2c1336d425a2b66a38f6440e6`.
+  - **Não** instalado.
+- **Repositório:**
+  - `egonarthur/mirror` é **privado** (`gh repo view`: `PRIVATE`);
+  - a 1.0.6 foi consolidada em commit e enviada ao repositório privado após a auditoria abaixo;
+    visibilidade não alterada, nenhuma Release publicada.
+
+### NÃO executado
+- **Interação real com as telas:** cliques, o seletor do macOS, criar pasta e abrir no Finder.
+  Roteiros: HOMOLOGACAO M17 e M18.
+- **Atualização ao vivo** do espaço durante a cópia de um único arquivo grande. O total por trabalho foi
+  testado; a parcela do arquivo em andamento não foi observada em teste.
+
+### Auditoria de privacidade e exposição (2026-12-10)
+Feita somente com ferramentas locais (nenhum scanner de segredos instalado; varredura por expressões
+regulares e revisão manual). Nada foi enviado a serviços externos.
+
+Escopo:
+- arquivos versionados, não versionados, ocultos e ignorados;
+- os 110 objetos de todo o histórico do Git e os metadados dos commits;
+- `build/Mirror.app` (executável, `Info.plist`, assinatura, comandos de carga);
+- os DMGs 1.0.4, 1.0.5 e 1.0.6, montados somente leitura.
+
+Resultado:
+- **Nenhuma credencial:** nenhuma chave de API, token, senha, chave privada, certificado, `.env`,
+  `.p12`, perfil de provisionamento, banco, log, configuração real ou *bookmark*, nem nos arquivos nem
+  no histórico.
+- **Commits:** autor "Arthur Egon" com e-mail *noreply* do GitHub; nenhum e-mail pessoal.
+- **Executável:** o mapa de depuração continha 80 caminhos absolutos da máquina de compilação
+  (`/Users/<nome>/…`). Corrigido com `strip -S` no `build-app.sh`. O DMG 1.0.6 refeito não contém
+  nenhum. Os DMGs 1.0.4 e 1.0.5 (locais, fora do Git) ainda contêm e não devem ser distribuídos.
+- **Documentação:** o nome e a capacidade do SSD pessoal e o hardware foram trocados por descrições
+  genéricas. O `CLAUDE.md` mantém o caminho do SSD pessoal como regra operacional de isolamento; revisar
+  antes de uma publicação pública.
+- **Histórico do Git** (não reescrito): ainda contém o nome do SSD pessoal, sua capacidade, o hardware
+  e um UUID de exemplo antigo. Nenhum item é credencial. Para publicar, a opção recomendada é um
+  repositório público novo, a partir de um único commit do estado atual, sem reescrever este.
+- `.gitignore` ampliado (dados reais, certificados, chaves, editores). Nenhum arquivo versionado é
+  afetado.
+
 ## Versão 1.0.5 — destinos personalizados (2026-12-10)
 
 Detalhes: [AUDIT-5.md](AUDIT-5.md).
@@ -34,7 +102,7 @@ Detalhes: [AUDIT-5.md](AUDIT-5.md).
   - nenhuma imagem de teste montada (a única montada é `dist/Mirror-1.0.4.dmg`, aberta fora dos testes);
   - nenhum `mirror-*` no diretório temporário;
   - nenhum arquivo novo em `~/Library/Preferences`;
-  - nenhum uso de `/Volumes/NVMe`, de arquivos pessoais ou da configuração real.
+  - nenhum uso do SSD pessoal do desenvolvedor, de arquivos pessoais ou da configuração real.
 - **Entregáveis:** `build/Mirror.app` 1.0.5 e `dist/Mirror-1.0.5.dmg`, verificados pelo
   `make-dmg.sh` (assinatura, arm64, conteúdo, CDHash igual ao do app).
   - SHA-256 `20f4bc4fba3caf0d30911523ab54ed3aee3bf7a766714761a31006dce14cc358`.
@@ -93,7 +161,7 @@ Detalhes das verificações: [AUDIT-4.md](AUDIT-4.md).
   `build/Mirror.app`.
 
 **Seus dados e o sistema:**
-- `/Volumes/NVMe`, arquivos pessoais e preferências reais do app não foram usados;
+- o SSD pessoal do desenvolvedor, arquivos pessoais e preferências reais do app não foram usados;
 - nada foi instalado;
 - nenhum disco real foi ejetado ou desconectado;
 - o Mac não foi colocado em repouso, reiniciado nem desligado.
@@ -128,7 +196,7 @@ Detalhes das verificações: [AUDIT-4.md](AUDIT-4.md).
 | App real em segundo plano | `build/Mirror.app` com pasta pessoal isolada, imagem APFS, ~10 alterações/s | PERFORMANCE.md › "Aplicativo real em segundo plano" |
 | Defeito de fila (alterações perdidas até a reconciliação horária) | encontrado no app real; teste de serviço novo | falha sem a correção, passa com ela; app real converge em ≤ 15 s (10/10) |
 | Pacote | `build/Mirror.app` 1.0.3 | assinatura válida, um executável, nenhum agente/daemon/item auxiliar. **Não instalado** |
-| Seus dados | configuração real, banco real, `/Volumes/NVMe` | não usados; a medição alterou só a posição salva da janela nas preferências do app (1 pixel), restaurada e conferida idêntica |
+| Seus dados | configuração real, banco real, SSD pessoal | não usados; a medição alterou só a posição salva da janela nas preferências do app (1 pixel), restaurada e conferida idêntica |
 
 ### NÃO executado
 
@@ -217,7 +285,7 @@ Data: 2026-12-09 · Versão 1.0.0 · macOS 26 (Darwin 25.4), Apple Silicon, Swif
 | Assinatura | `codesign --verify --deep --strict` | Válida (ad hoc, runtime endurecido) |
 
 Todos os testes destrutivos usaram diretórios temporários ou imagens de disco criadas e descartadas
-pelos próprios testes. Nenhum arquivo pessoal e nenhum dispositivo real (em particular `/Volumes/NVMe`)
+pelos próprios testes. Nenhum arquivo pessoal e nenhum dispositivo real (em particular o SSD pessoal do desenvolvedor)
 foi usado.
 
 ## NÃO executado (depende de hardware físico, do sistema ou de tempo prolongado)

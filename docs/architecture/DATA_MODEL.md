@@ -8,9 +8,9 @@ Gravação atômica (arquivo temporário + `rename`). Versionado (`version`).
 {
   "version": 1,
   "destination": {
-    "volumeUUID": "1DDD59D9-…",          // null se o formato não oferecer
+    "volumeUUID": "00000000-…",          // null se o formato não oferecer
     "token": "6F1C…",                    // aleatório, também gravado no volume
-    "volumeName": "NVMe",                // só exibição
+    "volumeName": "SSD Externo",                // só exibição
     "totalCapacity": 512110190592,
     "fileSystem": "apfs",
     "rootName": "Mirror",
@@ -21,7 +21,8 @@ Gravação atômica (arquivo temporário + `rename`). Versionado (`version`).
     "destinationName": "Documents", "exclusions": ["node_modules", "*.tmp"],
     "isPaused": false, "addedAt": "2026-12-09T…",
     "destinationPath": "Backup Mac/Documents", // 1.0.5, opcional: relativo à raiz do volume
-    "destinationStamp": "1234:1765…"           // 1.0.5, opcional: inode:criação(ns) da pasta de destino
+    "destinationStamp": "1234:1765…",          // 1.0.5, opcional: inode:criação(ns) da pasta de destino
+    "awaitingAuthorization": true              // 1.0.6, opcional: ainda não autorizada no dispositivo atual
   }],
   "massDeletion": { "enabled": true, "maxFiles": 1000, "maxFraction": 0.5 },
   "foldersUnderReview": ["UUID"]         // 1.0.2, opcional — ver abaixo
@@ -52,7 +53,8 @@ renomeado ou recopiado na atualização. Na primeira passada, a identidade da pa
 registrada.
 
 ### Tabela `meta`, chaves de espaço (1.0.5)
-`storage.allocated.<id>`: espaço estimado da cópia (tamanhos arredondados à unidade de alocação do
+`storage.copied.<id>` (1.0.6): bytes já gravados por uma cópia ainda não concluída uma vez; zerado
+quando a estimativa abaixo passa a existir. `storage.allocated.<id>`: espaço estimado da cópia (tamanhos arredondados à unidade de alocação do
 dispositivo), da última passada completa sem falhas. `storage.estimate.<id>`: tamanho estimado da
 origem, calculado ao adicionar. Nenhuma varredura extra.
 

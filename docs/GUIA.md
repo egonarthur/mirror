@@ -71,12 +71,19 @@ copiadas, em poucos segundos.
 
 **Pasta padrão:** em **Ajustes › Dispositivo de destino**, escolha onde as novas cópias são criadas.
 
+**Trocar de dispositivo:** conectar um SSD, HD ou pen-drive não faz o Mirror usá-lo. Só o dispositivo
+escolhido em **Ajustes › Trocar dispositivo…** é usado. Mesmo depois de escolhido, nenhuma pasta é
+copiada para ele automaticamente: cada uma aparece como **Aguardando autorização** até você clicar em
+**Autorizar…** e escolher onde a cópia fica. Ao voltar para um dispositivo usado antes, as pastas
+autorizadas nele retomam os mesmos lugares.
+
 **Se a pasta de destino for apagada e recriada, ou trocada por outra, fora do Mirror:** o app não mexe
 nela e pergunta o que fazer: usar a pasta mesmo assim (as exclusões esperam a sua confirmação) ou
 escolher outro destino.
 
-**Espaço:** a Visão geral mostra o espaço das cópias do Mirror, dos outros arquivos e o espaço livre.
-Os valores marcados com ≈ são estimados a partir das últimas sincronizações.
+**Espaço:** a Visão geral mostra o espaço usado pelo Mirror, por outros arquivos, o espaço livre
+agora, o que falta copiar e o espaço livre previsto ao concluir. Os valores marcados com ≈ são
+estimados a partir das sincronizações, sem varreduras extras.
 
 ## 5. Conceder permissões
 

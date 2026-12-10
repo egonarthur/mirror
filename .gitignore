@@ -1,6 +1,40 @@
+# Build artifacts
 build/
 .build/
 .swiftpm/
-*.dmg
-.DS_Store
 dist/
+*.dmg
+*.dSYM/
+*.o
+
+# macOS / editors
+.DS_Store
+.vscode/*
+!.vscode/launch.json
+*.xcuserstate
+xcuserdata/
+
+# Real app data: configuration, database, logs, preferences (never version)
+*.sqlite
+*.sqlite-*
+*.db
+*.log
+*.plist
+!sources/mirror/resources/Info.plist
+config.json
+mirror-state*
+
+# Secrets and certificates
+.env
+.env.*
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.crt
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db

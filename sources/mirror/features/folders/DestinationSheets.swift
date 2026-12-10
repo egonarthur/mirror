@@ -111,29 +111,60 @@ struct PlanRow: View {
     }
 }
 
-/// Explains what using a folder that already has files means, and asks for consent.
+/// Explains what using a folder that already has files means, and asks for explicit consent.
 private struct ConsentToggle: View {
     var plans: [DestinationPlan]
     @Binding var accepted: Bool
 
     var body: some View {
-        let occupied = plans.contains { if case .occupied = $0.state { return true }; return false }
-        VStack(alignment: .leading, spacing: 6) {
-            Text(occupied
-                 ? "Usar uma pasta que já tem arquivos faz o Mirror tratá-la como espelho: arquivos dela que não existem na origem deixariam de existir. Por isso, nenhuma exclusão acontecerá sem a sua confirmação. O mais seguro é usar uma subpasta exclusiva."
-                 : "Reaproveitar a cópia anterior evita copiar tudo de novo. Itens que não existem mais no Mac serão removidos dela.")
+        let occupied = plans.first { if case .occupied = $0.state { return true }; return false }
+        VStack(alignment: .leading, spacing: 8) {
+            if let p = occupied, case .occupied(let n) = p.state {
+                Label("Esta pasta já tem \(Fmt.count(n)) \(n == 1 ? "item" : "itens") que não \(n == 1 ? "foi copiado" : "foram copiados") pelo Mirror.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout.weight(.medium)).foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Se você continuar, o Mirror passa a **gerenciar** \(p.displayPath) como espelho da pasta do Mac:")
+                    Text("• o conteúdo dela será mantido igual ao da origem;")
+                    Text("• arquivos dela que não existem na origem poderão ser excluídos;")
+                    Text("• nenhuma exclusão acontecerá sem a sua confirmação (o aviso mostra quantos itens e exemplos);")
+                    Text("• nada fora desta pasta será tocado.")
+                    Text("Recomendado: use uma subpasta exclusiva, que mantém os arquivos existentes intactos.")
+                        .padding(.top, 2)
+                }
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Toggle(occupied ? "Entendo e quero usar esta pasta mesmo assim" : "Reaproveitar a cópia anterior", isOn: $accepted)
+                Toggle("Autorizo o Mirror a gerenciar esta pasta, ciente de que arquivos que não existem na origem poderão ser excluídos após minha confirmação", isOn: $accepted)
+                    .font(.callout)
+            } else {
+                Text("Reaproveitar a cópia anterior evita copiar tudo de novo. Itens que não existem mais no Mac serão removidos dela.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle("Reaproveitar a cópia anterior", isOn: $accepted)
+            }
         }
     }
 }
 
+extension Array where Element == DestinationPlan {
+    var adoptsOccupiedFolder: Bool { contains { if case .occupied = $0.state { return true }; return false } }
+}
+
 // MARK: - Adding folders
+
+/// Fixed state for the debug screen renderer (no service, no device).
+struct SheetPreview {
+    var option: DestinationOption
+    var direct = false
+    var plans: [DestinationPlan] = []
+    var estimate: SourceEstimate?
+    var change: DestinationChangePlan?
+    var accepted = false
+}
 
 struct AddFoldersSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     var request: AppModel.AddRequest
+    var preview: SheetPreview? = nil
 
     @State private var option: DestinationOption = .mirror
     @State private var direct = false
@@ -173,11 +204,11 @@ struct AddFoldersSheet: View {
                     ForEach(plans) { plan in
                         PlanRow(plan: plan)
                         if let suggestion = plan.suggestion {
-                            Button("Usar uma subpasta exclusiva, preservando os arquivos existentes") {
+                            Button("Usar uma subpasta exclusiva (recomendado)") {
                                 direct = suggestion.direct
                                 accepted = false
                             }
-                            .buttonStyle(.link).font(.caption)
+                            .buttonStyle(.bordered).controlSize(.small)
                         }
                     }
                 }
@@ -189,17 +220,21 @@ struct AddFoldersSheet: View {
             HStack {
                 Spacer()
                 Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Espelhar") {
+                Button(plans.adoptsOccupiedFolder ? "Gerenciar esta pasta" : "Espelhar") {
                     model.addFolders(request.paths.map { FolderRequest(path: $0, choice: choice, acceptExisting: accepted) })
                     dismiss()
                 }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(plans.adoptsOccupiedFolder ? KeyboardShortcut("g", modifiers: .command) : .defaultAction)
                 .disabled(!canConfirm)
             }
         }
         .padding(24)
         .frame(width: 520)
         .onAppear {
+            if let p = preview {
+                option = p.option; direct = p.direct; plans = p.plans; estimate = p.estimate; accepted = p.accepted; planning = false
+                return
+            }
             option = DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
             loaded = true
             replan()
@@ -253,6 +288,7 @@ struct ChangeDestinationSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     var folder: FolderSnapshot
+    var preview: SheetPreview? = nil
 
     @State private var option: DestinationOption = .mirror
     @State private var direct = false
@@ -264,6 +300,7 @@ struct ChangeDestinationSheet: View {
     @State private var loaded = false
 
     private var device: DeviceSnapshot? { model.snapshot.device }
+    private var authorizing: Bool { folder.status == .awaitingAuthorization }
     private var rootName: String { device?.rootName ?? "Mirror" }
     private var choice: DestinationChoice { DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom) }
     private var canConfirm: Bool {
@@ -273,7 +310,12 @@ struct ChangeDestinationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Alterar o destino de \(folder.name)").font(.title3.weight(.semibold))
+            Text(authorizing ? "Autorizar \(folder.name) em \(device?.volume?.name ?? "este dispositivo")" : "Alterar o destino de \(folder.name)")
+                .font(.title3.weight(.semibold))
+            if authorizing {
+                Text("Esta pasta ainda não foi autorizada neste dispositivo. Escolha onde a cópia fica; nada é copiado antes da sua confirmação.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let device, let vol = device.volume {
                 DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name)
                 if option.isCustom {
@@ -282,9 +324,11 @@ struct ChangeDestinationSheet: View {
             }
             Divider()
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
-                GridRow {
-                    Text("Atual").foregroundStyle(.secondary)
-                    Text(plan?.oldDisplayPath ?? folder.destinationPath ?? "—").textSelection(.enabled)
+                if !authorizing {
+                    GridRow {
+                        Text("Atual").foregroundStyle(.secondary)
+                        Text(plan?.oldDisplayPath ?? folder.destinationPath ?? "—").textSelection(.enabled)
+                    }
                 }
                 GridRow {
                     Text("Novo").foregroundStyle(.secondary)
@@ -296,8 +340,10 @@ struct ChangeDestinationSheet: View {
             if let p = plan, p.canReuseCopy {
                 Toggle("Reaproveitar a cópia atual (no mesmo dispositivo, sem copiar tudo de novo)", isOn: $reuse).font(.callout)
             }
-            Text("A cópia atual será mantida onde está: nada nela será movido nem apagado. O Mirror apenas deixa de atualizá-la.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !authorizing {
+                Text("A cópia atual será mantida onde está: nada nela será movido nem apagado. O Mirror apenas deixa de atualizá-la.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let p = plan {
                 SpaceLine(estimate: SourceEstimate(files: folder.fileCount, bytes: p.sourceBytes, complete: true),
                           free: p.freeBytes, reusing: p.canReuseCopy && reuse)
@@ -306,7 +352,7 @@ struct ChangeDestinationSheet: View {
             HStack {
                 Spacer()
                 Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Mudar destino") {
+                Button(plan?.plan.needsConsent == true && [plan!.plan].adoptsOccupiedFolder ? "Gerenciar esta pasta" : authorizing ? "Autorizar" : "Mudar destino") {
                     model.changeDestination(folder.id, choice, acceptExisting: accepted, reuseCopy: reuse && plan?.canReuseCopy == true) { e in
                         if let e { error = e } else { dismiss() }
                     }
@@ -318,6 +364,10 @@ struct ChangeDestinationSheet: View {
         .padding(24)
         .frame(width: 540)
         .onAppear {
+            if let p = preview {
+                option = p.option; direct = p.direct; plan = p.change; accepted = p.accepted; planning = false
+                return
+            }
             option = DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
             loaded = true
             replan()

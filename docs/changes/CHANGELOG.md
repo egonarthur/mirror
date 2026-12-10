@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.0.6 — 2026-12-10 (autorização por dispositivo)
+
+Revisão da 1.0.5 antes da instalação. Princípio: cada dispositivo e cada diretório são gerenciados
+somente com autorização explícita.
+
+### Correções
+- **Trocar de dispositivo não copia mais pastas sozinho.**
+  - Na 1.0.5, ao escolher outro dispositivo, todas as pastas configuradas começavam a ser copiadas para
+    ele (em `Mirror/<nome>`).
+  - Agora cada pasta fica **Aguardando autorização** naquele dispositivo até você escolher onde a cópia
+    fica. Nada é gravado para ela antes disso, nem no marcador do dispositivo.
+  - Pastas já autorizadas antes naquele dispositivo (registradas no marcador dele por esta configuração)
+    voltam aos mesmos lugares.
+  - Conectar um dispositivo continua sem efeito algum: só o dispositivo escolhido (UUID + token) é
+    usado.
+- **Adoção de pasta com arquivos mais explícita.**
+  - A tela diz quantos itens existem e que o Mirror passará a gerenciar a pasta.
+  - Ela avisa que arquivos que não existem na origem poderão ser excluídos, sempre após confirmação.
+  - O consentimento é uma declaração explícita, e o botão vira **Gerenciar esta pasta**.
+  - **Usar uma subpasta exclusiva (recomendado)** aparece como botão.
+  - "Usar esta pasta mesmo assim", para um destino substituído fora do app, agora pede confirmação.
+- **Espaço durante a primeira cópia.**
+  - O que já foi copiado conta como Mirror: total por trabalho concluído ou interrompido, mais o arquivo
+    em andamento. Antes, contava como "outros".
+  - A Visão geral mostra: usado pelo Mirror, outros arquivos, livre agora, falta copiar e livre após
+    concluir. Valores estimados são marcados com ≈.
+  - Nenhuma varredura nova.
+
+### Desenvolvimento
+- Renderizador de telas (só em depuração): telas novas de destino, autorização e espaço.
+- As preferências do renderizador ficam numa pasta temporária, nunca em `~/Library/Preferences`.
+- Caminhos e UUID de exemplo fictícios.
+- **Privacidade do pacote:** `build-app.sh` remove o mapa de depuração do executável (`strip -S`) antes
+  de assinar. O mapa continha caminhos absolutos da máquina de compilação (`/Users/<nome>/…`). Código e
+  comportamento não mudam.
+- `.gitignore` ampliado: dados reais (configuração, banco, logs, preferências), certificados, chaves e
+  arquivos de editor nunca entram no repositório.
+- Documentação sem referências ao dispositivo e ao hardware pessoais do desenvolvedor.
+
+### Testes
+- `perDeviceAuthorization`: outros dispositivos conectados ficam intocados, inclusive um pen-drive com
+  uma pasta "Mirror". Trocar de dispositivo não copia nada. A autorização é por pasta, e voltar ao
+  dispositivo anterior restaura as associações.
+- `storageDuringFirstCopy`: primeira cópia interrompida e retomada, com os valores de espaço conferidos.
+
 ## 1.0.5 — 2026-12-10 (destinos personalizados)
 
 O Mirror passa a gerenciar cada pasta exatamente onde o usuário determinar, e somente ali. Diagnóstico,

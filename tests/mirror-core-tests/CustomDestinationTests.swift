@@ -84,7 +84,7 @@ struct CustomDestinationRuleTests {
         let config = """
         {
           "destination" : { "fileSystem" : "apfs", "rootName" : "Mirror", "token" : "\(token)", "totalCapacity" : 1000000,
-                            "volumeName" : "NVMe", "volumeUUID" : "ABC" },
+                            "volumeName" : "SSD Externo", "volumeUUID" : "ABC" },
           "folders" : [ { "addedAt" : "2026-11-01T10:00:00Z", "destinationName" : "Projetos", "exclusions" : [ ],
                           "id" : "\(id)", "isPaused" : false, "sourceInode" : 42, "sourcePath" : "/Users/x/Projetos" } ],
           "massDeletion" : { "enabled" : true, "maxFiles" : 1000, "maxFraction" : 0.5, "minimumMirrorSize" : 20 },
@@ -101,6 +101,7 @@ struct CustomDestinationRuleTests {
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         let text = String(decoding: try enc.encode(cfg), as: UTF8.self)
         #expect(!text.contains("destinationPath") && !text.contains("defaultFolder") && !text.contains("destinationStamp"))
+        #expect(!text.contains("awaitingAuthorization") && cfg.folders[0].isActive, "1.0.4 folders stay authorized")
 
         let marker = """
         { "app" : "Mirror", "createdAt" : "2026-11-01T10:00:00Z", "formatVersion" : 1, "token" : "\(token)",

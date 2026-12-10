@@ -86,7 +86,8 @@ final class AppModel {
     /// Debug-only: a model that displays a fixed snapshot, used by `--render-screens`.
     init(fixedSnapshot: StatusSnapshot) {
         service = nil
-        preferences = Preferences(defaults: UserDefaults(suiteName: "mirror.render")!)
+        // Absolute path in the temporary directory: never a file in ~/Library/Preferences (CLAUDE.md, isolation).
+        preferences = Preferences(defaults: UserDefaults(suiteName: NSTemporaryDirectory() + "mirror-render-\(getpid())/preferences")!)
         snapshot = fixedSnapshot
     }
     #endif

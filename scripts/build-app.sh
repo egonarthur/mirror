@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 INSTALL=0
-VERSION="1.0.5"
+VERSION="1.0.6"
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
@@ -30,6 +30,9 @@ echo "› Montando $APP…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Mirror"
+# Remove only the debug map (STABS: absolute paths of the build machine). Code, exported symbols and
+# behavior are unchanged; it keeps the binary from carrying paths such as /Users/<name>/....
+strip -S "$APP/Contents/MacOS/Mirror"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" sources/mirror/resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
