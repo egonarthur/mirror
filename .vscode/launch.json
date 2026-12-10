@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:mirror}",
+            "name": "Debug Mirror",
+            "target": "Mirror",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug Mirror"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:mirror}",
+            "name": "Release Mirror",
+            "target": "Mirror",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release Mirror"
+        }
+    ]
+}

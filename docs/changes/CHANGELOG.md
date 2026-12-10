@@ -1,0 +1,202 @@
+# Changelog
+
+## 1.0.4 — 2026-12-10 (consolidação e distribuição)
+
+Nenhuma funcionalidade nova. Duas correções de segurança de dispositivo, mensagens de estado, instalador
+DMG e documentação. Diagnóstico completo em `docs/reports/AUDIT-4.md`.
+
+### Correções
+- **Ejeção com cópia em andamento podia falhar ("disco em uso").**
+  - Antes, o app só percebia a ejeção pela notificação do Finder, que chega depois do pedido, e a cópia
+    mantinha o volume ocupado. Reproduzido com `diskutil unmount` numa imagem de disco: a desmontagem
+    falhava.
+  - Agora o app recebe do macOS (Disk Arbitration) o aviso **antes** de qualquer ejeção não forçada,
+    venha ela do Finder, do Utilitário de Disco, do `diskutil` ou de outro app. Ele cancela a cópia (a
+    versão anterior do arquivo continua intacta), espera no máximo 5 s e **sempre libera** o
+    dispositivo. Medido: 0,3 s com uma cópia de 1 GB em andamento.
+  - Nenhum processo, agente ou serviço adicional.
+- **Identidade do dispositivo reconferida imediatamente antes de cada substituição, movimento e
+  exclusão.**
+  - Antes, o marcador era conferido no início de cada trabalho. Outro disco ligado na mesma porta
+    durante um trabalho poderia herdar o mesmo número de dispositivo e o mesmo caminho de montagem.
+  - Custo: uma leitura do marcador por operação.
+
+### Estados
+- **Dispositivo ejetado**: "A sincronização será retomada quando ele for reconectado." Fica registrado
+  no histórico como "… ejetado", não como erro nem como desconexão.
+- **Dispositivo desconectado** substitui "Aguardando dispositivo" como título quando o dispositivo está
+  ausente.
+
+### Arquitetura
+- Regra permanente registrada (ARCHITECTURE §1, CLAUDE.md): *a indisponibilidade de um dispositivo ou
+  diretório jamais é interpretada como ausência legítima de seus arquivos.*
+- D11 revista: Disk Arbitration usado só para aprovar desmontagens. Novas D20 (ejeção percebida antes
+  da desmontagem) e D21 (identidade antes de cada operação destrutiva).
+
+### Distribuição
+- `scripts/make-dmg.sh` → `dist/Mirror-<versão>.dmg`, com o app, um atalho para Aplicativos e o ícone
+  do volume. Ele verifica:
+  - a assinatura, a arquitetura arm64, o conteúdo exato e as dependências do sistema;
+  - a ausência de ferramentas de desenvolvimento;
+  - a integridade e a montagem do DMG;
+  - que o app dentro do DMG tem o **mesmo CDHash** do `build/Mirror.app` validado.
+- GUIA reescrito para a instalação pelo DMG, com: ejeção, desconexão, uso do SSD em outro computador,
+  desligamento, interrupções, atualização e desinstalação.
+- BUILD.md: assinatura estável e permissões do macOS (requisitos, custos, limitações).
+
+### Testes
+- Novos: `identityCheckedBeforeDestructiveOps` e `ejectDuringLargeReplace`. Este usa uma imagem de 1,4 GB
+  e o serviço real; com a aprovação desligada, ele falha, como esperado.
+- Os testes de serviço guardam as preferências em um arquivo dentro da pasta temporária de cada teste.
+  Nada mais é gravado em `~/Library/Preferences`: a limpeza da 1.0.3 não bastava, porque o `cfprefsd`
+  regravava os arquivos.
+- Roteiro de homologação ampliado para M1–M14: desligamento e reinício, uso do SSD em outro computador,
+  instalação e atualização pelo DMG.
+
+## 1.0.3 — 2026-12-10 (preparação para homologação física)
+
+Nenhuma funcionalidade nova; nenhum mecanismo de segurança alterado.
+
+### Correções
+- **Alterações podiam ficar fora do espelho por até 1 hora com o estado "Tudo sincronizado"** (defeito
+  presente desde a 1.0.0, encontrado medindo o app real). Quando uma nova tentativa de um item pendente
+  começava enquanto outra alteração ainda aguardava seus 2 s de silêncio, o trabalho de nova tentativa
+  retirava da fila **todas** as alterações aguardando, inclusive as de outras pastas que ele não ia
+  processar. Elas só voltavam com uma nova alteração no mesmo diretório ou na reconciliação periódica.
+  Agora um trabalho retira da fila só o que ele cobre. A origem nunca foi afetada e nada foi apagado
+  indevidamente; o efeito era atraso silencioso. Teste de serviço novo (falha sem a correção, passa com ela).
+- **Arquivo salvo repetidamente demorava a chegar ao espelho.** Cada vez que um arquivo era encontrado
+  "salvo há menos de 2 s" contava como tentativa falha, e o intervalo crescia (3 s … 30 min). Depois de uma
+  sessão de edição, a última versão podia esperar de 10 a 30 min (medido no app real: 134 arquivos ainda
+  diferentes 450 s após o fim das alterações). Agora a nova tentativa é marcada para o instante em que o
+  arquivo completa 2 s sem mudar; o intervalo crescente fica só para o caso em que o arquivo mudou
+  **durante** a cópia. A regra de estabilidade e a preservação da cópia anterior não mudaram.
+
+- **App Nap (preventivo):** o app declara atividade ao sistema também enquanto há alterações aguardando o
+  intervalo de silêncio ou uma nova tentativa nos próximos 2 min, não só durante a cópia — sem janela
+  visível, o macOS pode atrasar temporizadores em minutos. Sem nada pendente, o app pode "cochilar"
+  normalmente; um evento de arquivo o acorda. Medida preventiva: o atraso medido tinha outra causa (acima).
+
+### Otimização (O-1)
+- Com todas as janelas fechadas, minimizadas, ocultadas ou cobertas: o serviço não reconstrói mais o estado
+  da interface 4×/s durante cópias; as telas não são recalculadas (o estado mais recente é aplicado assim
+  que uma janela aparece); o ícone da barra de menus é atualizado no máximo a cada 2 s; a lista de
+  Atividade não se recarrega. O sinal de vida a cada 30 s continua (detecção de "não está respondendo"
+  inalterada). O motor não depende da interface. Medido no app real sob carga: CPU da interface de
+  0,4–18 s para 0,10–0,15 s por 2 min (PERFORMANCE.md).
+
+### Instalação
+- `MIRROR_SIGN_IDENTITY` permite assinar com um certificado próprio e estável (permissões do macOS
+  preservadas entre atualizações). Padrão continua *ad hoc*.
+- Guia de instalação, uso e homologação física: `docs/GUIA.md`.
+
+### Testes
+- Novos: `retryJobKeepsPendingEvents` (serviço real em imagem de disco), `remainingDirtyRule`,
+  `recentlySavedRetryDoesNotEscalate`, `activityWhilePending`; A-07 ajustado (conferir a data não conta
+  como tentativa).
+- Novo teste opcional de medição `interfaceCost` (Benchmarks).
+- Os testes com imagens de disco não deixam mais arquivos de preferências vazios em `~/Library/Preferences`.
+
+## 1.0.2 — 2026-12-10 (homologação)
+
+Somente confiabilidade; nenhuma funcionalidade nova, nenhuma mudança visual além de mensagens de estado.
+Diagnóstico e resultados em `docs/reports/AUDIT-3.md`.
+
+### Decisões
+- **A-16 é decisão de produto (D16):** o Mirror é um aplicativo convencional. Sem LaunchAgent, LaunchDaemon,
+  processo auxiliar ou supervisor. Início na sessão só por `SMAppService.mainApp`. Após um encerramento
+  inesperado, nada o reabre; na próxima abertura ele reconcilia tudo.
+
+### Correções
+- E/S de dispositivo feita pela fila de controle passa por um portão com espera limitada (30 s): um disco que
+  não responde não paralisa mais eventos, agendamento, monitor de saúde, cancelamento nem o encerramento do
+  app. Estado novo "Um disco conectado ao Mac não está respondendo"; recuperação automática quando a chamada
+  retorna (C-01).
+- No máximo um trabalho abandonado por vez: travamentos repetidos não acumulam threads (C-02).
+- `stop()` (encerrar o app) nunca espera sem limite (C-01).
+- Arquivos que nunca param de mudar: removida a cópia "sem estabilidade" da 1.0.1 (A-07). Uma cópia só é
+  instalada se o arquivo estava estável antes e não mudou durante a cópia, agora conferindo também o `ctime`;
+  a origem é reconferida a cada 64 MiB e a cópia é interrompida cedo se mudou; arquivos grandes respeitam o
+  horário da próxima tentativa; novas tentativas até 30 min; "precisa de atenção" só após 6 h, com explicação
+  (C-03).
+- Configuração restaurada da cópia de segurança: o arquivo ilegível é preservado
+  (`config.unreadable-<data>.json`) e não sobrescreve mais o backup bom; as pastas entram em revisão —
+  qualquer exclusão aguarda confirmação até uma reconciliação completa não precisar excluir nada ou o
+  usuário confirmar (C-04).
+- Barreira de exclusões em massa: o tamanho do espelho passa a incluir os arquivos das pastas a excluir; não
+  depende mais do histórico local (antes, sem histórico, a exclusão de uma pasta inteira de até 1.000
+  arquivos não era retida) (C-05).
+- Banco recriado: nenhuma pasta é anunciada como "primeira cópia".
+- Verificação de integridade por pasta (uma pasta indisponível não bloqueia as outras); retomada pelo
+  caminho do último arquivo, gravada no banco a cada 30 s; eventos de arquivo pedem que ela ceda a vez ao fim
+  do arquivo atual; reparo que falha marca a cópia como diferente (data 01/01/1980), para que a
+  sincronização comum a recopie e só registre "sincronizado" quando a cópia acontecer de fato (C-06).
+- Detecção dirigida de reescritas com mesmo tamanho e data: em APFS/HFS+, arquivos cuja origem mudou (`ctime`)
+  depois da cópia têm o conteúdo comparado (SHA-256) na reconciliação; limitada a 2.000 arquivos / 4 GiB
+  por trabalho (C-07).
+- Ciclo de vida: App Nap impedido só durante trabalhos; pedido de encerramento vindo de outro processo
+  (Monitor de Atividade, Dock, script) é atendido sem pergunta; o serviço é parado de forma ordenada mesmo
+  quando o app iniciou oculto e o menu nunca foi aberto (C-08).
+- Temporário do marcador fora de `.mirror/tmp`; limpeza de temporários só pelo worker (C-09).
+
+### Testes
+- 17 novos testes (14 de regressão em pastas temporárias; 3 de serviço com imagens de disco: disco que não
+  responde, trabalho preso, configuração restaurada), 2 testes antigos reescritos para o novo comportamento
+  (A-07, A-10) e o teste de configuração ampliado (arquivo danificado preservado, backup bom mantido).
+- A bateria adversarial longa (40 × 150) acusou, na semente 121, cópias aparecendo sob uma pasta ilegível.
+  Causa: uma pasta-mãe renomeada na origem é renomeada no espelho, levando junto as cópias antigas da
+  subpasta ilegível — nada lido dela, nada apagado. Comportamento correto (preserva cópias); o invariante
+  da simulação foi refinado e um teste determinístico novo fixa o comportamento (18 testes novos no total).
+
+## 1.0.1 — 2026-12-09 (homologação)
+
+Somente confiabilidade; nenhuma funcionalidade nova. Detalhes em `docs/reports/AUDIT-2.md`.
+
+### Correções
+- Cópia só é instalada se a confirmação de gravação no dispositivo tiver sucesso; exFAT/FAT32 usam descarga completa (A-01, A-11).
+- Identidade do dispositivo reconferida pelo token do marcador no início de cada trabalho, antes das exclusões e antes de reparos (A-02).
+- Dispositivo revalidado periodicamente quando não está pronto; raiz conferida quando está (A-03).
+- Verificação de integridade: sem laço diante de falha do dispositivo; cópia ilegível conta como divergência; mensagens distinguem substituídas, pendentes e não verificadas; retomada após interrupção; progresso também na leitura do dispositivo (A-04, A-05, A-10).
+- Pendências sob áreas ilegíveis não são mais registradas como "sincronizado" (A-06).
+- Arquivos alterados continuamente são copiados após 3 tentativas, desde que não mudem durante a cópia (A-07).
+- Movimentação de arquivo grande exige conteúdo idêntico (SHA-256) (A-08).
+- Exclusões grandes informam progresso e respeitam cancelamento (A-09).
+- Outro volume montado dentro de uma pasta de origem não é espelhado (A-12).
+- Banco de dados local danificado é preservado à parte e recriado (A-13).
+- Interface indica "O Mirror não está respondendo" se o serviço parar de publicar estado; avisos de inicialização agora aparecem na Visão geral (A-14).
+- Volumes de rede descartados antes de qualquer consulta (A-15).
+- FAT32: mudança de horário de verão não provoca recópia (A-17); datas de pastas ajustadas só dentro do espelho (A-18); item já ausente conta como excluído (A-19); classificação de raiz ausente (A-20); falha ao salvar configuração registrada (A-21); eventos em pasta ancestral marcam todas as pastas monitoradas (A-22).
+- Encontrado pela simulação adversarial: o motor ignorava as exclusões quando um escopo apontava para dentro de uma área excluída (o serviço filtrava, o motor não). Corrigido no motor.
+- Temporários órfãos removidos em toda passada completa, não só na reconexão.
+- Renomeação de pasta só é deduzida quando ao menos um arquivo coincide; pastas sem relação contendo apenas uma subpasta homônima não são mais pareadas (A-30).
+- Abertura ao iniciar a sessão fica só na barra de menus também após encerrar e reabrir a sessão sem reiniciar (A-29).
+
+### Testes
+- Simulação adversarial aleatória com injeção de falhas, interrupções, eventos perdidos/duplicados/fora de ordem, áreas ilegíveis e adulteração do espelho; verificação por SHA-256.
+- Regressões para cada achado da auditoria.
+- Testes com imagens de disco: notificações perdidas, marcador ilegível, verificação sem laço, volume montado dentro da origem, sessão caótica com duas pastas.
+
+## 1.0.0 — 2026-12-09
+
+Primeira versão.
+
+### Funcionalidades
+- Espelho unidirecional de várias pastas do Mac para um dispositivo externo (APFS, HFS+, exFAT, FAT32).
+- Reconhecimento do dispositivo por UUID do volume + token do marcador; dispositivo com o mesmo nome nunca recebe operações.
+- Primeira clonagem, atualização em tempo real (FSEvents, agrupamento de 2–10 s) e reconciliação periódica (padrão 60 min).
+- Cópia segura: temporário + barreira de gravação + `rename` atômico; uma cópia íntegra nunca é trocada por uma parcial.
+- Detecção de renomeações de pastas e movimentação de arquivos grandes (sem recópia).
+- Proteções: subpasta ilegível nunca vira exclusão; barreira de exclusões em massa com confirmação; origem substituída exige confirmação; arquivos da nuvem não baixados são preservados e nunca baixados.
+- Recuperação automática: pendências com novas tentativas progressivas, desconexão/reconexão, repouso, reinício, dispositivo cheio ou somente leitura, monitor de saúde.
+- Verificação de integridade semanal opcional (SHA-256) com reparo.
+- Interface em português: Visão geral, Pastas (com exclusões por padrão), Atividade (filtros, detalhes, exportação CSV/TXT e log técnico), Ajustes, barra de menus.
+- Abertura no login, funcionamento em segundo plano, notificações limitadas (no máximo 1/hora por assunto).
+
+### Decisões técnicas
+- SwiftPM sem Xcode; `.app` montado por `scripts/build-app.sh` com assinatura ad hoc.
+- Motor próprio em vez do `rsync` do sistema (openrsync apagou cópias quando uma subpasta da origem ficou ilegível — ARCHITECTURE §5).
+- NSWorkspace em vez de Disk Arbitration (suficiente e sem privilégios).
+- Swift Testing (XCTest indisponível sem Xcode).
+
+### Auditoria
+- Sete defeitos corrigidos antes da entrega (docs/reports/AUDIT.md).

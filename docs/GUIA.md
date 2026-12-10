@@ -1,0 +1,200 @@
+# Guia do Mirror — instalação e uso
+
+Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
+Os testes físicos de homologação estão em [development/HOMOLOGACAO.md](development/HOMOLOGACAO.md).
+
+O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
+é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.
+
+---
+
+## 1. Instalar
+
+1. Dê dois cliques em **Mirror-1.0.4.dmg**. Abre uma janela com o **Mirror** e um atalho para
+   **Aplicativos**.
+2. Arraste o **Mirror** para **Aplicativos**.
+3. Ejete a imagem de instalação: no Finder, botão ⏏ ao lado de **Mirror** na barra lateral.
+   O arquivo `.dmg` pode ser guardado ou apagado.
+4. Abra o Mirror como qualquer app: **Aplicativos**, **Spotlight** (⌘-espaço, "Mirror") ou
+   **Launchpad**.
+
+O Mirror não instala mais nada: nenhum agente, serviço ou processo auxiliar. É um único aplicativo.
+
+## 2. Abrir pela primeira vez
+
+Aparecem a janela principal e um ícone na **barra de menus** (canto superior direito da tela).
+
+Se o macOS disser que **não pode verificar o desenvolvedor**, é porque o app não foi distribuído pela
+Apple. Isso acontece, por exemplo, quando o `.dmg` foi baixado ou recebido por AirDrop. Para liberar,
+uma única vez: **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o Mirror e
+clique em **Abrir Mesmo Assim**.
+
+## 3. Escolher o dispositivo externo
+
+1. Conecte o SSD ou HD.
+2. Na janela **Escolha o dispositivo de destino**, selecione-o e clique em **Usar este dispositivo**.
+   Depois, isso fica em **Ajustes › Dispositivo de destino**.
+
+O Mirror cria no dispositivo uma pasta chamada **Mirror** e só grava dentro dela. Todo o resto do
+dispositivo é seu e nunca é tocado.
+
+O dispositivo é reconhecido pela identidade interna dele, e não pelo nome. Um outro disco com o mesmo
+nome é ignorado, e renomear o seu não atrapalha.
+
+## 4. Selecionar as pastas
+
+**Pastas › Adicionar pastas…** e escolha uma ou mais pastas. A primeira cópia começa sozinha; o tempo
+depende do volume de dados. Depois disso, só as alterações são copiadas, em poucos segundos.
+
+## 5. Conceder permissões
+
+O macOS pede cada permissão no momento em que ela é necessária. Responda **Permitir**:
+
+| Pedido | Quando aparece |
+|---|---|
+| Acesso a Documentos, Mesa ou Transferências | ao adicionar uma pasta dentro delas |
+| Acesso a volumes removíveis | na primeira gravação no dispositivo |
+| Notificações | na primeira vez que algo precisar da sua atenção |
+| Itens de Início | só se você ativar **Abrir o Mirror ao iniciar a sessão** (pode ser preciso aprovar em Ajustes do Sistema › Geral › Itens de Início) |
+
+Para revê-las: **Ajustes do Sistema › Privacidade e Segurança › Arquivos e Pastas › Mirror**.
+
+## 6. Usar em segundo plano
+
+- **Fechar a janela não para o Mirror.** Ele continua na barra de menus e segue copiando. Para reabrir
+  a janela: ícone da barra de menus › **Abrir o Mirror**.
+- Para abrir o Mirror automaticamente: **Ajustes › Abrir o Mirror ao iniciar a sessão**. Ele inicia só
+  com o ícone na barra de menus, sem janela.
+- **Pausar:** ícone › **Pausar sincronização**, e depois **Retomar sincronização**. Para pausar só uma
+  pasta, use o botão de pausa dela em **Pastas**.
+- **Encerrar de verdade:** ícone › **Encerrar o Mirror** (ou ⌘Q com a janela aberta). Tudo para e
+  nenhum processo continua rodando. Nada reabre o Mirror sozinho, a não ser o início da sessão, se
+  você ativou essa opção.
+
+### O que cada estado significa
+
+| Estado | Significado |
+|---|---|
+| **Tudo sincronizado** | Tudo foi conferido e o dispositivo está igual às pastas |
+| **Sincronizando** / **Realizando primeira cópia** | Copiando agora |
+| **Preparando sincronização** | Conferindo as pastas, por exemplo ao abrir o app, ao reconectar o dispositivo ou ao acordar o Mac |
+| **Aguardando arquivo** | Um arquivo ainda está sendo salvo por outro app; ele é copiado assim que terminar |
+| **Sincronização pausada** | Você pausou; nada é copiado até retomar |
+| **Dispositivo ejetado** | Você ejetou o dispositivo. Não é um erro: a sincronização volta sozinha ao reconectar |
+| **Dispositivo desconectado** | O dispositivo não está presente (cabo removido, desligado ou ausente). Também volta sozinho |
+| **Sincronizado parcialmente** | Alguns itens estão temporariamente indisponíveis; há novas tentativas automáticas |
+| **Atenção necessária** | Algo precisa de você; a explicação aparece logo abaixo. Exemplos: dispositivo sem espaço, exclusões em grande quantidade aguardando confirmação, disco que não responde, pasta de origem inacessível |
+
+A **Visão geral** mostra separadamente a **última sincronização concluída** e se o dispositivo está
+**conectado** agora. O Mirror só mostra **Tudo sincronizado** depois de conferir. Com o dispositivo
+ausente, ele nunca afirma isso.
+
+## 7. Ejetar o dispositivo com segurança
+
+Ejete como qualquer disco: botão ⏏ no Finder, arrastar para o Lixo ou Utilitário de Disco.
+**Não é preciso pausar nem encerrar o Mirror antes.**
+
+Ao receber o pedido de ejeção, o Mirror:
+- para de agendar operações no dispositivo;
+- interrompe a cópia em andamento. O arquivo que estava sendo copiado mantém a versão anterior
+  completa;
+- libera o dispositivo para o macOS ejetar;
+- registra **"… ejetado"** em **Atividade** e mostra **Dispositivo ejetado**, sem alerta e sem
+  notificação.
+
+Se outro app estiver usando o disco, o macOS avisa e o disco continua conectado. Nesse caso o Mirror
+volta a usá-lo depois de alguns segundos.
+
+## 8. Desconectar e reconectar o SSD
+
+**Reconectar:** basta plugar. O Mirror reconhece o dispositivo, confere a identidade dele, compara tudo
+e copia o que mudou enquanto ele estava fora. Não é preciso clicar em nada.
+
+**Remover o cabo sem ejetar:** evite, porque o próprio macOS avisa "Disco não ejetado corretamente" e o
+sistema de arquivos do dispositivo pode ser danificado. Se acontecer, o Mirror:
+- mostra **Dispositivo desconectado** e aguarda, sem insistir em acessar o disco;
+- nunca trata a ausência do dispositivo como exclusão de arquivos;
+- descarta a cópia interrompida ao reconectar. No dispositivo, cada arquivo fica com a versão anterior
+  completa ou com a nova completa, nunca com metade.
+
+## 9. Usar o SSD em outro computador
+
+Você pode ejetar o SSD e usá-lo em outro Mac ou PC por quanto tempo quiser.
+
+- **Fora da pasta Mirror** o conteúdo é seu: crie, altere e apague à vontade. O Mirror nunca mexe nisso.
+- **Dentro da pasta Mirror** você pode abrir e copiar os arquivos normalmente, porque são arquivos
+  comuns. **Evite alterar, criar ou apagar coisas ali.** Ao voltar ao Mac, o Mac prevalece:
+  - um arquivo alterado no SSD volta à versão do Mac;
+  - um arquivo criado lá dentro é removido;
+  - um arquivo apagado lá é copiado de novo;
+  - exclusões em grande quantidade pedem a sua confirmação antes.
+
+  Nada do SSD é copiado de volta para o Mac.
+- Se a pasta **Mirror** inteira for apagada ou renomeada no outro computador, o Mirror pede confirmação
+  antes de recriá-la e não apaga nada.
+- Se o SSD for **formatado**, ele passa a ser outro dispositivo. Escolha-o de novo em **Ajustes ›
+  Trocar dispositivo…**; a primeira cópia é feita outra vez.
+
+## 10. Repouso, desligamento e reinício do Mac
+
+- **Repouso:** a cópia em andamento é interrompida com segurança. Ao acordar, o Mirror confere o
+  dispositivo e retoma sozinho, sem precisar ser reaberto.
+- **Desligar ou reiniciar:** o Mirror encerra sozinho, sem perguntar e sem atrasar o desligamento. A
+  cópia interrompida é descartada e a versão anterior permanece. Na próxima abertura, ou no início da
+  sessão se essa opção estiver ativa, ele confere tudo e continua.
+
+## 11. Depois de uma interrupção inesperada
+
+Queda de energia, Mac travado ou Mirror forçado a encerrar não dão aviso. Por isso o Mirror não depende
+de nenhum aviso:
+- cada cópia é gravada primeiro em um arquivo temporário e confirmada no disco. Só então ela substitui a
+  versão anterior, numa única operação;
+- na próxima abertura, o Mirror não presume nada. Ele confere todas as pastas contra o dispositivo,
+  apaga temporários de cópias interrompidas e só então mostra **Tudo sincronizado**.
+
+**Limite real:** uma queda de energia ou a remoção do cabo no meio de uma gravação pode danificar o
+próprio sistema de arquivos do dispositivo, principalmente em exFAT ou FAT. Nenhum aplicativo consegue
+impedir isso por completo. Se o macOS disser que o disco precisa de reparo, use **Utilitário de Disco ›
+Primeiros Socorros**. Depois, o Mirror recopia o que estiver diferente.
+
+## 12. Consultar os logs
+
+- **Histórico** (o que foi copiado, atualizado, apagado, ejetado, reconectado): **Atividade**, com
+  filtros por período, pasta, operação e resultado. Para exportar: **Exportar › Exportar histórico
+  (CSV/TXT)…**
+- **Log técnico** (detalhes internos para diagnóstico): **Atividade › Exportar › Exportar log
+  técnico…** Ao relatar um problema, envie esse arquivo e o horário aproximado.
+
+## 13. Atualizar o aplicativo
+
+1. Ícone da barra de menus › **Encerrar o Mirror**.
+2. Abra o novo `.dmg` e arraste o **Mirror** para **Aplicativos** › **Substituir**.
+3. Ejete a imagem e abra o Mirror.
+
+Tudo continua como estava: pastas configuradas, dispositivo autorizado, preferências, histórico e
+arquivos espelhados. Esses dados ficam fora do aplicativo:
+- `~/Library/Application Support/Mirror` (configuração, histórico e estado);
+- `~/Library/Preferences/local.mirror.Mirror.plist` (preferências);
+- a pasta `Mirror` no dispositivo, com a identidade dele em `Mirror/.mirror/volume.json`.
+
+Na primeira abertura após a atualização, o Mirror só confere: compara as pastas com o dispositivo e
+copia apenas as diferenças, sem refazer a primeira cópia.
+
+**Permissões após atualizar:** o macOS pode pedir de novo o acesso a Documentos, Mesa ou volumes
+removíveis; basta permitir. Isso acontece porque o Mirror é assinado neste Mac, sem certificado da
+Apple, e cada compilação tem uma assinatura diferente. Para evitar, veja
+[development/BUILD.md](development/BUILD.md) › "Assinatura estável".
+
+## 14. Desinstalar
+
+1. **Ajustes** › desative **Abrir o Mirror ao iniciar a sessão**, se estiver ativo.
+2. Ícone › **Encerrar o Mirror**.
+3. Arraste **Aplicativos › Mirror** para o Lixo.
+4. Opcional, para apagar configuração e histórico: no Finder, **Ir › Ir para a Pasta…** e apague
+   `~/Library/Application Support/Mirror` e `~/Library/Preferences/local.mirror.Mirror.plist`.
+
+**Os arquivos espelhados continuam no dispositivo**, na pasta `Mirror`, como arquivos e pastas comuns.
+Eles abrem pelo Finder em qualquer computador, sem o aplicativo. Apague essa pasta só se quiser.
+
+Se reinstalar o Mirror, escolher o mesmo dispositivo e adicionar de novo as mesmas pastas, ele oferece
+**Reutilizar cópia**, sem copiar tudo outra vez.

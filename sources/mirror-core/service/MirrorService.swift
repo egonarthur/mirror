@@ -1,0 +1,1592 @@
+import Foundation
+import os
+
+/// Orchestrates everything. All mutable state lives on the serial `control` queue; all file I/O
+/// of sync jobs runs on the serial `worker` queue (one job at a time on the destination).
+public final class MirrorService: @unchecked Sendable {
+    public struct Environment: @unchecked Sendable {
+        public var supportDirectory: URL
+        public var preferences: Preferences
+        public var observeSystemEvents: Bool
+        /// Be told by Disk Arbitration before the destination is unmounted, to release it first (default: same as
+        /// `observeSystemEvents`).
+        public var approveUnmounts: Bool
+        public var watchFiles: Bool
+        public var volumes: @Sendable () -> [VolumeInfo]
+        /// Quiet period after the last event before a folder is synced.
+        public var debounce: TimeInterval
+        /// Maximum delay under a continuous stream of events.
+        public var maxDebounce: TimeInterval
+        public var healthInterval: TimeInterval
+        /// Longest the control queue waits for one device call (disk inspection, marker). Above the time a
+        /// sleeping hard disk needs to spin up.
+        public var deviceTimeout: TimeInterval
+        public var healthLimits: HealthMonitor.Limits
+
+        public init(supportDirectory: URL, preferences: Preferences = Preferences(), observeSystemEvents: Bool = true,
+                    watchFiles: Bool = true, volumes: @escaping @Sendable () -> [VolumeInfo] = { VolumeInspector.externalVolumes() },
+                    debounce: TimeInterval = 2, maxDebounce: TimeInterval = 10, healthInterval: TimeInterval = 30,
+                    deviceTimeout: TimeInterval = 30, healthLimits: HealthMonitor.Limits = .standard, approveUnmounts: Bool? = nil) {
+            self.supportDirectory = supportDirectory
+            self.preferences = preferences
+            self.observeSystemEvents = observeSystemEvents
+            self.approveUnmounts = approveUnmounts ?? observeSystemEvents
+            self.watchFiles = watchFiles
+            self.volumes = volumes
+            self.debounce = debounce
+            self.maxDebounce = maxDebounce
+            self.healthInterval = healthInterval
+            self.deviceTimeout = deviceTimeout
+            self.healthLimits = healthLimits
+        }
+
+        public static var standard: Environment {
+            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Mirror")
+            return Environment(supportDirectory: dir)
+        }
+    }
+
+    private struct FolderRuntime {
+        var dirty = Set<SyncScope>()
+        var needsFull = true
+        var firstDirtyAt: Date?
+        var lastEventAt: Date?
+        var sourceProblem: SyncFailure?
+        var sourceRetryAt: Date?
+        var held: HeldDeletion?
+        var approvedDeletions = 0
+        var verified = false
+        /// Asked to verify its content (integrity audit) in the current round.
+        var auditRequested = false
+    }
+
+    private enum JobKind { case sync(scopes: [SyncScope], full: Bool), audit }
+
+    private struct RunningJob {
+        var folderID: UUID
+        var kind: JobKind
+        var cancel: CancellationToken
+        /// Audits only: asks the audit to stop at the end of the current file (sync work is waiting).
+        var yield: CancellationToken
+        var generation: Int
+        var startedAt: Date
+        var stallCancelRequestedAt: Date?
+        var isAudit: Bool { if case .audit = kind { return true }; return false }
+    }
+
+    public let store: MirrorStore
+    public let preferences: Preferences
+    private let env: Environment
+    private let configStore: ConfigStore
+    private let control = DispatchQueue(label: "mirror.control", qos: .utility)
+    private var worker = DispatchQueue(label: "mirror.worker", qos: .utility)
+    private let progress = JobProgress()
+
+    // State (control queue only).
+    private var config = AppConfig()
+    private var runtime: [UUID: FolderRuntime] = [:]
+    private var device: DeviceState = .notConfigured {
+        didSet {
+            if case .ready(let c) = device { readyVolumePath.withLock { $0 = c.volumePath } } else { readyVolumePath.withLock { $0 = nil } }
+            if case .disconnected = device {} else { ejected = false }
+        }
+    }
+    /// Mount path of the destination while it is ready, readable without the control queue (unmount approval).
+    private let readyVolumePath = OSAllocatedUnfairLock<String?>(initialState: nil)
+    /// The device left because the user ejected it (not unplugged, not failed). Only meaningful while disconnected.
+    private var ejected = false
+    private var unmountApproval: UnmountApproval?
+    private var currentVolume: VolumeInfo?
+    private var volumes: [VolumeInfo] = []
+    private var job: RunningJob? { didSet { updateActivityAssertion() } }
+    /// Cancellation token of the running job, readable without the control queue (used by `stop()`).
+    private let runningCancel = OSAllocatedUnfairLock<CancellationToken?>(initialState: nil)
+    /// Declared to the system while work runs or is pending (see `needsActivity`), so that App Nap does not delay
+    /// copies or their timers when no window is visible.
+    private var activity: NSObjectProtocol?
+    private var generation = 0
+    /// Jobs given up by the health monitor that have not returned yet (at most one: see `abandonWorker`).
+    private var abandonedJobs = Set<Int>()
+    private var waitingForStuckWorker = false
+    /// Every device call made from the control queue goes through this gate (bounded wait, see `DeviceGate`).
+    private let gate: DeviceGate
+    /// Last known state of the destination volume (free space), refreshed through the gate; never read live
+    /// while building a snapshot.
+    private var liveVolume: VolumeInfo?
+    private var sleeping = false
+    private var sleepingSince: Date?
+    private var shuttingDown = false
+    private var started = false
+    private var spaceExhaustedAt: Date?
+    private var spaceAtExhaustion: Int64 = 0
+    private var lostBackoff: TimeInterval = 0
+    private var deviceRetryAt: Date?
+    private var lastReconcileAt = Date()
+    private var lastRetentionAt = Date.distantPast
+    private var lastDeviceRecheck = Date.distantPast
+    /// Readable from any thread without touching the control queue (the UI must never wait for it).
+    private let policyMirror = OSAllocatedUnfairLock(initialState: MassDeletionPolicy.default)
+    /// Issues that were due when the current retry job started (progress guarantee).
+    private var retryingIssues = Set<String>()
+    private var notifiedIssues = Set<String>()
+    private var lastNotified: [String: Date] = [:]
+    private var startupWarning: String?
+    private var watcher: FSEventsWatcher?
+    private var systemMonitor: SystemEventsMonitor?
+    private var healthTimer: DispatchSourceTimer?
+    private var wakeTimer: DispatchSourceTimer?
+    private var wakeAt: Date?
+    private var publishScheduled = false
+    /// Whether any interface is on screen (main window or menu bar panel). When nothing is visible, the
+    /// 4×/s progress refresh during jobs stops; state changes and the 30 s heartbeat are still published
+    /// (the menu bar icon and the liveness check depend on them). Engine behavior does not depend on it.
+    private var interfaceVisible = true
+
+    private let storeWarning: String?
+
+    /// Opens the local database. A database that cannot be opened or fails its integrity check is kept
+    /// aside (never deleted) and a new one is created: mirroring does not depend on the history.
+    static func openStore(in dir: URL) throws -> (MirrorStore, String?) {
+        let path = dir.appendingPathComponent("mirror.sqlite").path
+        if let s = try? MirrorStore(path: path), s.isHealthy() { return (s, nil) }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let fm = FileManager.default
+        for suffix in ["", "-wal", "-shm"] where fm.fileExists(atPath: path + suffix) {
+            try? fm.moveItem(atPath: path + suffix, toPath: dir.appendingPathComponent("mirror.unreadable-\(stamp).sqlite\(suffix)").path)
+        }
+        let s = try MirrorStore(path: path)
+        return (s, "O histórico local estava danificado e foi reiniciado. O arquivo anterior foi preservado (mirror.unreadable-\(stamp).sqlite). O espelhamento não foi afetado.")
+    }
+
+    public var onSnapshot: (@Sendable (StatusSnapshot) -> Void)?
+    public var notifier: MirrorNotifier?
+
+    public init(environment: Environment = .standard) throws {
+        env = environment
+        preferences = environment.preferences
+        try FileManager.default.createDirectory(at: environment.supportDirectory, withIntermediateDirectories: true)
+        let (s, warning) = try Self.openStore(in: environment.supportDirectory)
+        store = s
+        storeWarning = warning
+        configStore = ConfigStore(directory: environment.supportDirectory)
+        gate = DeviceGate(timeout: environment.deviceTimeout)
+        gate.onRecovered = { [weak self] in
+            guard let self else { return }
+            self.control.async {
+                self.store.tech(.info, "device", "disk responding again")
+                self.validateDevice(reason: "disk responding again")
+            }
+        }
+    }
+
+    // MARK: - Lifecycle
+
+    public func start() {
+        control.async { [self] in
+            guard !started else { return }
+            started = true
+            let (cfg, warning, restored) = configStore.load()
+            config = cfg
+            policyMirror.withLock { $0 = cfg.massDeletion }
+            startupWarning = [warning, storeWarning].compactMap { $0 }.joined(separator: " ").nilIfEmpty
+            if let warning { store.tech(.warning, "config", warning) }
+            if let storeWarning { store.tech(.error, "store", storeWarning) }
+            if restored, !config.folders.isEmpty {
+                // The backup may be one change behind (mapping, exclusions, removed folder): copies go on,
+                // deletions wait until each folder is shown to match its mirror or the user confirms.
+                config.foldersUnderReview = Array(Set((config.foldersUnderReview ?? []) + config.folders.map(\.id)))
+                try? saveConfig()
+                store.tech(.warning, "safety", "configuration restored from backup: deletions held for review in \(config.folders.count) folder(s)")
+            }
+            if storeWarning != nil {
+                // The history was lost: nothing tells whether a first copy finished, so none is announced as such.
+                for f in config.folders { var st = store.stats(folderID: f.id); st.initialDone = true; store.saveStats(folderID: f.id, st) }
+            }
+            for f in config.folders { runtime[f.id] = FolderRuntime() }
+            store.tech(.info, "service", "start: \(config.folders.count) folders, destination=\(config.destination?.volumeName ?? "none")")
+            store.applyRetention(activityDays: preferences.activityRetentionDays)
+            lastRetentionAt = Date()
+            if env.observeSystemEvents {
+                let monitor = SystemEventsMonitor { [weak self] event in
+                    guard let self else { return }
+                    self.control.async { self.handle(event) }
+                }
+                monitor.start()
+                systemMonitor = monitor
+            }
+            if env.approveUnmounts {
+                let approval = UnmountApproval { [weak self] path in self?.unmountRequested(path) }
+                approval.start()
+                unmountApproval = approval
+            }
+            restartWatcher()
+            startHealthTimer()
+            validateDevice(reason: "launch")
+        }
+    }
+
+    /// Stops cleanly: cancels the running job (the previous copy of a file is always preserved),
+    /// waits briefly for the worker and flushes the logs. Never waits without a limit: even with the
+    /// control queue or the worker stuck in a system call, it returns within a few seconds so that the
+    /// app can quit.
+    public func stop() {
+        // Directly, without the control queue: a copy in progress stops at its next callback.
+        runningCancel.withLock { $0 }?.cancel(.shutdown)
+        unmountApproval?.stop()
+        let stopped = DispatchSemaphore(value: 0)
+        let workerBox = OSAllocatedUnfairLock<DispatchQueue?>(initialState: nil)
+        control.async { [self] in
+            shuttingDown = true
+            job?.cancel.cancel(.shutdown)
+            healthTimer?.cancel()
+            wakeTimer?.cancel()
+            watcher?.stop()
+            systemMonitor?.stop()
+            workerBox.withLock { $0 = worker }
+            stopped.signal()
+        }
+        if stopped.wait(timeout: .now() + 3) == .success, let w = workerBox.withLock({ $0 }) {
+            let done = DispatchSemaphore(value: 0)
+            w.async { done.signal() }
+            if done.wait(timeout: .now() + 5) == .timedOut { store.tech(.warning, "service", "stop: worker still busy; exiting anyway") }
+        } else {
+            store.tech(.error, "service", "stop: control queue busy; exiting without waiting")
+        }
+        store.tech(.info, "service", "stop")
+        store.flush()
+    }
+
+    /// Prevents App Nap only while a job runs (idle, the app may be throttled like any background app).
+    /// Idle system sleep is still allowed: sleeping cancels the job and it resumes on wake.
+    /// App Nap (macOS slows down apps without a visible window) delays timers by minutes. The quiet-period
+    /// and retry timers must fire on time, so the app declares activity while work runs **or is pending and
+    /// runnable**: changes waiting for their quiet period, a full pass due, or a retry due within 2 minutes.
+    /// With nothing pending the app may nap; a new file event wakes it (1.0.3).
+    static func needsActivity(jobRunning: Bool, canRun: Bool, pendingWork: Bool, nextWake: Date?, now: Date = Date()) -> Bool {
+        if jobRunning { return true }
+        guard canRun else { return false }
+        if pendingWork { return true }
+        if let w = nextWake, w.timeIntervalSince(now) < 120 { return true }
+        return false
+    }
+
+    private func updateActivityAssertion() {
+        runningCancel.withLock { $0 = job?.cancel }
+        let pending = runtime.values.contains { !$0.dirty.isEmpty || $0.needsFull }
+        let needed = Self.needsActivity(jobRunning: job != nil, canRun: canRun, pendingWork: pending, nextWake: wakeAt)
+        if needed, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Espelhando arquivos")
+        } else if !needed, let a = activity {
+            ProcessInfo.processInfo.endActivity(a)
+            activity = nil
+        }
+    }
+
+    /// A device call did not return in time (or an earlier one is still stuck): treat the device as
+    /// unavailable until the call returns. Nothing is written or deleted meanwhile.
+    private func deviceNotResponding(_ context: String) {
+        dispatchPrecondition(condition: .onQueue(control))
+        job?.cancel.cancel(.deviceRemoving)
+        if device != .problem(.notResponding) {
+            store.tech(.error, "device", "disk call did not return within \(Int(env.deviceTimeout))s (\(context)); waiting for it")
+            store.record(ActivityEntry(kind: .failed, result: .failed, message: DestinationProblem.notResponding.message))
+            notify(id: "device-notResponding", title: "Atenção ao dispositivo", body: DestinationProblem.notResponding.message)
+        }
+        device = .problem(.notResponding)
+        publishSoon()
+    }
+
+    // MARK: - Commands
+
+    public func chooseDestination(_ volume: VolumeInfo, completion: @escaping @Sendable (String?) -> Void) {
+        control.async { [self] in
+            do {
+                guard let prepared = gate.run({ Result { try DestinationValidator.prepare(volume: volume) } }) else {
+                    deviceNotResponding("prepare")
+                    completion("O dispositivo não está respondendo. Tente novamente em alguns instantes.")
+                    return
+                }
+                let (newDest, marker) = try prepared.get()
+                let changedDevice = config.destination.map { $0.volumeUUID != newDest.volumeUUID || $0.token != newDest.token } ?? true
+                job?.cancel.cancel(.configurationChanged)
+                config.destination = newDest
+                if changedDevice {
+                    for f in config.folders {
+                        var s = store.stats(folderID: f.id)
+                        s.initialDone = false
+                        store.saveStats(folderID: f.id, s)
+                        // Reuse names already registered on this device for the same folders.
+                        if let entry = marker.folders.first(where: { $0.id == f.id }), let i = config.folders.firstIndex(where: { $0.id == f.id }) {
+                            config.folders[i].destinationName = entry.destinationName
+                        }
+                    }
+                }
+                try saveConfig()
+                device = .notConfigured
+                store.record(ActivityEntry(kind: .info, result: .info, message: "\(newDest.volumeName) foi definido como dispositivo de destino."))
+                store.tech(.info, "device", "destination set: uuid=\(newDest.volumeUUID ?? "none") root=\(newDest.rootName) fs=\(newDest.fileSystem)")
+                validateDevice(reason: "destination chosen")
+                completion(nil)
+            } catch {
+                store.tech(.error, "device", "prepare failed: \(error)")
+                completion((error as? DestinationSetupError)?.message ?? "Não foi possível preparar o dispositivo.")
+            }
+        }
+    }
+
+    public func forgetDestination() {
+        control.async { [self] in
+            job?.cancel.cancel(.configurationChanged)
+            let name = config.destination?.volumeName ?? "Dispositivo"
+            config.destination = nil
+            try? saveConfig()
+            device = .notConfigured
+            currentVolume = nil
+            store.record(ActivityEntry(kind: .info, result: .info, message: "\(name) deixou de ser o destino. Os arquivos no dispositivo foram mantidos."))
+            publishSoon()
+        }
+    }
+
+    /// Recreates the mirror area on the configured device when it went missing (user consent).
+    public func recreateMirrorOnDevice() {
+        control.async { [self] in
+            guard let dest = config.destination, case .problem(.markerMissing) = device, let vol = currentVolume else { return }
+            do {
+                guard let prepared = gate.run({ Result { try DestinationValidator.prepare(volume: vol, reuseToken: dest.token) } }) else {
+                    deviceNotResponding("recreate")
+                    return
+                }
+                var (newDest, _) = try prepared.get()
+                newDest.token = dest.token
+                config.destination = newDest
+                for f in config.folders {
+                    var s = store.stats(folderID: f.id); s.initialDone = false; store.saveStats(folderID: f.id, s)
+                }
+                try saveConfig()
+                device = .disconnected
+                store.record(ActivityEntry(kind: .info, result: .info, message: "A pasta do espelho foi criada novamente em \(dest.volumeName)."))
+                validateDevice(reason: "mirror recreated")
+            } catch {
+                store.tech(.error, "device", "recreate failed: \(error)")
+            }
+        }
+    }
+
+    public func addFolders(_ paths: [String], completion: @escaping @Sendable ([AddFolderResult]) -> Void) {
+        control.async { [self] in
+            var results: [AddFolderResult] = []
+            for p in paths { results.append(addFolder(p, adoptExisting: nil)) }
+            afterFolderChange()
+            completion(results)
+        }
+    }
+
+    /// Answer to `needsAdoptionConsent`: reuse the existing copy (`adopt = true`) or create a separate one.
+    public func resolveAdoption(path: String, adopt: Bool, completion: @escaping @Sendable (AddFolderResult) -> Void) {
+        control.async { [self] in
+            let r = addFolder(path, adoptExisting: adopt)
+            afterFolderChange()
+            completion(r)
+        }
+    }
+
+    public func removeFolder(_ id: UUID) {
+        control.async { [self] in
+            guard let f = config.folders.first(where: { $0.id == id }) else { return }
+            if job?.folderID == id { job?.cancel.cancel(.configurationChanged) }
+            config.folders.removeAll { $0.id == id }
+            runtime[id] = nil
+            try? saveConfig()
+            store.removeIssues(folderID: id)
+            store.removeStats(folderID: id)
+            store.setMeta(Self.auditKey(id), nil)
+            store.setMeta(Self.auditDoneKey(id), nil)
+            config.foldersUnderReview?.removeAll { $0 == id }
+            if case .ready(let ctx) = device { updateMarker(ctx) }
+            store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: f.displayName,
+                                       message: "\(f.displayName) foi removida do monitoramento. A cópia no dispositivo foi mantida."))
+            afterFolderChange()
+        }
+    }
+
+    public func setFolderPaused(_ id: UUID, _ paused: Bool) {
+        control.async { [self] in
+            guard let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
+            config.folders[i].isPaused = paused
+            try? saveConfig()
+            if paused, job?.folderID == id { job?.cancel.cancel(.userPaused) }
+            if !paused { runtime[id]?.needsFull = true }
+            store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: config.folders[i].displayName,
+                                       message: paused ? "Monitoramento de \(config.folders[i].displayName) pausado." : "Monitoramento de \(config.folders[i].displayName) retomado."))
+            publishSoon(); kick()
+        }
+    }
+
+    public func setExclusions(_ id: UUID, _ patterns: [String]) {
+        control.async { [self] in
+            guard let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
+            config.folders[i].exclusions = patterns
+            try? saveConfig()
+            if job?.folderID == id { job?.cancel.cancel(.configurationChanged) }
+            runtime[id]?.needsFull = true
+            store.tech(.info, "config", "exclusions of \(config.folders[i].displayName): \(patterns)")
+            publishSoon(); kick()
+        }
+    }
+
+    public func setPaused(_ paused: Bool) {
+        control.async { [self] in
+            guard preferences.paused != paused else { return }
+            preferences.paused = paused
+            if paused { job?.cancel.cancel(.userPaused) }
+            else { for id in runtime.keys { runtime[id]?.needsFull = true } }
+            store.record(ActivityEntry(kind: paused ? .info : .syncResumed, result: .info,
+                                       message: paused ? "Sincronização pausada." : "Sincronização retomada."))
+            publishSoon(); kick()
+        }
+    }
+
+    /// Full reconciliation now, of one folder or all. Also clears waits after errors.
+    public func syncNow(_ id: UUID? = nil) {
+        control.async { [self] in
+            for f in config.folders where id == nil || f.id == id {
+                runtime[f.id]?.needsFull = true
+                runtime[f.id]?.sourceRetryAt = nil
+            }
+            spaceExhaustedAt = nil
+            deviceRetryAt = nil
+            if case .ready = device {} else { validateDevice(reason: "sync now") }
+            if job?.isAudit == true { job?.cancel.cancel(.superseded) }
+            publishSoon(); kick()
+        }
+    }
+
+    public func confirmDeletions(_ id: UUID) {
+        control.async { [self] in
+            guard let held = runtime[id]?.held else { return }
+            runtime[id]?.held = nil
+            runtime[id]?.approvedDeletions = held.count + held.count / 10 + 10
+            runtime[id]?.needsFull = true
+            if config.foldersUnderReview?.contains(id) == true {
+                config.foldersUnderReview?.removeAll { $0 == id }
+                try? saveConfig()
+                store.tech(.info, "safety", "deletion review of \(id) ended: user confirmed")
+            }
+            let name = config.folders.first { $0.id == id }?.displayName ?? ""
+            store.record(ActivityEntry(kind: .deletionConfirmed, result: .info, folderID: id, folderName: name,
+                                       message: "Exclusão de \(held.count) itens no espelho de \(name) confirmada."))
+            publishSoon(); kick()
+        }
+    }
+
+    public func keepCopies(_ id: UUID) {
+        control.async { [self] in
+            guard runtime[id]?.held != nil, let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
+            runtime[id]?.held = nil
+            config.folders[i].isPaused = true
+            try? saveConfig()
+            store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: config.folders[i].displayName,
+                                       message: "As cópias foram mantidas e \(config.folders[i].displayName) foi pausada. Retome quando quiser."))
+            publishSoon()
+        }
+    }
+
+    /// The source root was replaced by a different folder with the same path; the user confirms it is the right one.
+    public func confirmSourceReplacement(_ id: UUID) {
+        control.async { [self] in
+            guard let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
+            var st = stat()
+            guard lstat(config.folders[i].sourcePath, &st) == 0 else { return }
+            config.folders[i].sourceInode = UInt64(st.st_ino)
+            try? saveConfig()
+            runtime[id]?.sourceProblem = nil
+            runtime[id]?.sourceRetryAt = nil
+            runtime[id]?.needsFull = true
+            publishSoon(); kick()
+        }
+    }
+
+    public func setMassDeletionPolicy(_ policy: MassDeletionPolicy) {
+        control.async { [self] in
+            config.massDeletion = policy
+            policyMirror.withLock { $0 = policy }
+            try? saveConfig()
+            publishSoon()
+        }
+    }
+
+    public func massDeletionPolicy() -> MassDeletionPolicy { policyMirror.withLock { $0 } }
+
+    public func runIntegrityAudit() {
+        control.async { [self] in
+            for f in config.folders where !f.isPaused { runtime[f.id]?.auditRequested = true }
+            publishSoon(); kick()
+        }
+    }
+
+    public func preferencesChanged() {
+        control.async { [self] in publishSoon() }
+    }
+
+    /// Called by the app when its windows appear or disappear (O-1). Becoming visible publishes at once.
+    public func setInterfaceVisible(_ visible: Bool) {
+        control.async { [self] in
+            guard interfaceVisible != visible else { return }
+            interfaceVisible = visible
+            store.tech(.debug, "ui", visible ? "interface visible" : "interface not visible")
+            if visible { publishSoon() }
+        }
+    }
+
+    public func refreshVolumes() {
+        control.async { [self] in
+            if case .ready = device { refreshVolumeList() } else { validateDevice(reason: "refresh") }
+            publishSoon()
+        }
+    }
+
+    /// Re-reads the list of external volumes through the gate.
+    private func refreshVolumeList() {
+        let list = env.volumes
+        if let v = gate.run({ list() }) { volumes = v } else { deviceNotResponding("volume list") }
+    }
+
+    /// Delivers a system event as if it came from NSWorkspace (tests and diagnostics).
+    func simulate(_ event: SystemEvent) { control.async { [self] in handle(event) } }
+
+    /// Test hook: wait until the control queue has processed everything submitted so far.
+    public func drainControl() { control.sync {} }
+
+    /// Test/diagnostic hook: the current snapshot, built synchronously.
+    public func currentSnapshot() -> StatusSnapshot { control.sync { buildSnapshot() } }
+
+    // MARK: - Folders
+
+    private func addFolder(_ rawPath: String, adoptExisting: Bool?) -> AddFolderResult {
+        var destDevice: Int32?
+        if case .ready(let ctx) = device { destDevice = ctx.deviceID }
+        let accepted: SourceValidator.Accepted
+        switch SourceValidator.validate(path: rawPath, existing: config.folders, destinationDevice: destDevice) {
+        case .failure(let e): return .rejected(path: rawPath, reason: e.message)
+        case .success(let a): accepted = a
+        }
+        if let uuid = config.destination?.volumeUUID,
+           let srcUUID = try? URL(fileURLWithPath: accepted.canonicalPath).resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
+           srcUUID == uuid {
+            return .rejected(path: rawPath, reason: "A pasta está no próprio dispositivo de destino.")
+        }
+
+        let taken = config.folders.map(\.destinationName) + [DestinationGuard.internalDirName]
+        var name = SourceValidator.uniqueDestinationName(for: accepted.canonicalPath, taken: taken)
+        var reuseID: UUID?
+        if case .ready(let ctx) = device {
+            let rootName = config.destination?.rootName ?? "Mirror"
+            let configNames = config.folders.map(\.destinationName)
+            let canonical = accepted.canonicalPath
+            // Device reads (marker, existing directories) through the gate.
+            guard let decision = gate.run({
+                Self.chooseDestinationName(ctx: ctx, rootName: rootName, canonicalPath: canonical, configNames: configNames,
+                                           taken: taken, adoptExisting: adoptExisting)
+            }) else {
+                deviceNotResponding("add folder")
+                return .rejected(path: rawPath, reason: "O dispositivo não está respondendo. Tente novamente em alguns instantes.")
+            }
+            switch decision {
+            case .needsConsent(let existing, let count):
+                return .needsAdoptionConsent(path: canonical, existingName: existing, itemCount: count)
+            case .use(let n, let id):
+                name = n
+                reuseID = id
+            }
+        }
+        let mapping = FolderMapping(id: reuseID ?? UUID(), sourcePath: accepted.canonicalPath, sourceInode: accepted.inode, destinationName: name)
+        config.folders.append(mapping)
+        runtime[mapping.id] = FolderRuntime()
+        do { try saveConfig() } catch {
+            config.folders.removeAll { $0.id == mapping.id }
+            runtime[mapping.id] = nil
+            return .rejected(path: rawPath, reason: "Não foi possível salvar a configuração.")
+        }
+        if case .ready(let ctx) = device { updateMarker(ctx) }
+        store.record(ActivityEntry(kind: .info, result: .info, folderID: mapping.id, folderName: mapping.displayName,
+                                   sourcePath: mapping.sourcePath,
+                                   message: reuseID != nil ? "\(mapping.displayName) foi adicionada, reutilizando a cópia existente no dispositivo."
+                                                           : "\(mapping.displayName) foi adicionada ao espelhamento."))
+        return .added(name: name)
+    }
+
+    private enum NameDecision: Sendable { case needsConsent(String, Int), use(String, UUID?) }
+
+    /// Runs on the gate's queue (device reads only). Never takes over a non-empty directory on the device
+    /// that is not registered for this source; offers to reuse one that is.
+    private static func chooseDestinationName(ctx: DestinationContext, rootName: String, canonicalPath: String, configNames: [String],
+                                              taken initial: [String], adoptExisting: Bool?) -> NameDecision {
+        var taken = initial
+        var name = SourceValidator.uniqueDestinationName(for: canonicalPath, taken: taken)
+        var reuseID: UUID?
+        let marker = DestinationValidator.readMarker(volumePath: ctx.volumePath, rootName: rootName)
+        if let previous = marker?.folders.first(where: { $0.sourcePath == canonicalPath }),
+           !configNames.contains(where: { $0.lowercased() == previous.destinationName.lowercased() }),
+           let count = nonEmptyCount(ctx.folderRoot(previous.destinationName)) {
+            switch adoptExisting {
+            case nil:
+                return .needsConsent(previous.destinationName, count)
+            case true?:
+                name = previous.destinationName
+                reuseID = previous.id
+            case false?:
+                taken.append(previous.destinationName)
+                name = SourceValidator.uniqueDestinationName(for: canonicalPath, taken: taken)
+            }
+        }
+        if reuseID == nil {
+            while FileManager.default.fileExists(atPath: ctx.folderRoot(name)) {
+                taken.append(name)
+                name = SourceValidator.uniqueDestinationName(for: canonicalPath, taken: taken)
+            }
+        }
+        return .use(name, reuseID)
+    }
+
+    private static func nonEmptyCount(_ path: String) -> Int? {
+        guard let listing = try? TreeScanner.list(path, side: .destination), !listing.entries.isEmpty else { return nil }
+        return listing.entries.count
+    }
+
+    private func afterFolderChange() {
+        restartWatcher()
+        publishSoon()
+        kick()
+    }
+
+    /// Facts about the device collected on the gate's queue when it is validated.
+    private struct DeviceFacts: Sendable {
+        var volumes: [VolumeInfo]
+        var validation: DestinationValidation
+        /// Folders not registered in the marker whose directory on the device is not empty → new name to use.
+        var renames: [UUID: String] = [:]
+        /// Folders not registered in the marker.
+        var unregistered: Set<UUID> = []
+        var live: VolumeInfo?
+    }
+
+    /// Runs on the gate's queue. A folder whose directory exists on the device but is not registered in the
+    /// marker gets a new, unused directory name: the app never adopts an unknown non-empty directory.
+    private static func collectFacts(dest: DestinationConfig, volumes listVolumes: @Sendable () -> [VolumeInfo],
+                                     folders: [FolderMapping]) -> DeviceFacts {
+        let vols = listVolumes()
+        let validation = DestinationValidator.validate(dest, among: vols)
+        var facts = DeviceFacts(volumes: vols, validation: validation)
+        guard case .ready(let ctx, let vol) = validation else { return facts }
+        facts.live = VolumeInspector.inspect(path: vol.path)
+        let marker = DestinationValidator.readMarker(volumePath: ctx.volumePath, rootName: dest.rootName)
+        let registered = Set(marker?.folders.map(\.id) ?? [])
+        var taken = folders.map(\.destinationName) + [DestinationGuard.internalDirName]
+        for f in folders where !registered.contains(f.id) {
+            facts.unregistered.insert(f.id)
+            guard nonEmptyCount(ctx.folderRoot(f.destinationName)) != nil else { continue }
+            var name = f.destinationName
+            while FileManager.default.fileExists(atPath: ctx.folderRoot(name)) {
+                taken.append(name)
+                name = SourceValidator.uniqueDestinationName(for: f.sourcePath, taken: taken)
+            }
+            taken.append(name)
+            facts.renames[f.id] = name
+        }
+        return facts
+    }
+
+    private func applyRegistration(_ facts: DeviceFacts, ctx: DestinationContext) {
+        var changed = !facts.unregistered.isEmpty
+        for i in config.folders.indices {
+            let f = config.folders[i]
+            guard let name = facts.renames[f.id] else { continue }
+            store.tech(.warning, "safety", "unregistered non-empty dir \(f.destinationName) on device; using \(name)")
+            config.folders[i].destinationName = name
+            var s = store.stats(folderID: f.id); s.initialDone = false; store.saveStats(folderID: f.id, s)
+            changed = true
+        }
+        if changed { try? saveConfig() }
+        updateMarker(ctx)
+    }
+
+    /// Registers the configured folders in the device's marker (through the gate).
+    private func updateMarker(_ ctx: DestinationContext) {
+        guard let dest = config.destination else { return }
+        let folders = config.folders
+        let result: String?? = gate.run {
+            var marker = DestinationValidator.readMarker(volumePath: ctx.volumePath, rootName: dest.rootName) ?? VolumeMarker(token: dest.token)
+            guard marker.token == dest.token else { return nil }
+            // Keep entries of removed folders (their copies remain on the device) so they can be reused later.
+            var byID = Dictionary(marker.folders.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for f in folders {
+                byID[f.id] = VolumeMarker.Folder(id: f.id, destinationName: f.destinationName, sourcePath: f.sourcePath)
+            }
+            marker.folders = byID.values.sorted { $0.destinationName < $1.destinationName }
+            do { try DestinationValidator.writeMarker(marker, ctx: ctx); return nil } catch { return "\(error)" }
+        }
+        switch result {
+        case nil: deviceNotResponding("marker")
+        case let error??: store.tech(.error, "device", "marker write failed: \(error)")
+        case .some(nil): break
+        }
+    }
+
+    private func saveConfig() throws {
+        do { try configStore.save(config) } catch {
+            store.tech(.error, "config", "save failed: \(error)")
+            store.record(ActivityEntry(kind: .failed, result: .failed, message: "Não foi possível salvar a configuração do Mirror no Mac. A alteração vale até o app ser fechado."))
+            throw error
+        }
+    }
+
+    // MARK: - Device
+
+    private func validateDevice(reason: String) {
+        dispatchPrecondition(condition: .onQueue(control))
+        // A job is stuck in a system call and could not be given up (one is already abandoned): the device is
+        // not usable, whatever a fresh check says, until one of them returns.
+        if waitingForStuckWorker { deviceNotResponding("worker still stuck (\(reason))"); return }
+        guard let dest = config.destination else {
+            refreshVolumeList()
+            device = .notConfigured
+            publishSoon()
+            return
+        }
+        let listVolumes = env.volumes, folders = config.folders
+        // All device reads happen on the gate's queue; the control queue waits a bounded time.
+        guard let facts = gate.run({ Self.collectFacts(dest: dest, volumes: listVolumes, folders: folders) }) else {
+            deviceNotResponding("validate (\(reason))")
+            return
+        }
+        volumes = facts.volumes
+        let previous = device
+        switch facts.validation {
+        case .ready(let ctx, let vol):
+            currentVolume = vol
+            if let live = facts.live { liveVolume = live; liveVolume?.name = vol.name }
+            if case .ready(let old) = previous, old == ctx { break }
+            device = .ready(ctx)
+            // Leftover temporary files are removed by the worker at the start of the next full pass (one
+            // writer at a time on the destination), never from here.
+            applyRegistration(facts, ctx: ctx)
+            for id in runtime.keys { runtime[id]?.needsFull = true; runtime[id]?.verified = false }
+            spaceExhaustedAt = nil
+            store.tech(.info, "device", "ready (\(reason)): \(vol.path) dev=\(ctx.deviceID) fs=\(vol.fileSystemType)")
+            switch previous {
+            case .disconnected, .problem(.markerMissing), .problem(.foreignMirror), .problem(.readOnly), .problem(.identityUncertain):
+                store.record(ActivityEntry(kind: .deviceConnected, result: .info, message: "\(vol.name) conectado."))
+                if !config.folders.isEmpty, reason != "launch" {
+                    store.record(ActivityEntry(kind: .syncResumed, result: .info, message: "Sincronização retomada."))
+                }
+            case .problem(.notResponding):
+                store.record(ActivityEntry(kind: .syncResumed, result: .info, message: "\(vol.name) voltou a responder. Sincronização retomada."))
+            default: break
+            }
+        case .notConnected:
+            if case .ready = previous {
+                store.record(ActivityEntry(kind: .deviceDisconnected, result: .info, message: "\(dest.volumeName) desconectado."))
+            }
+            job?.cancel.cancel(.deviceRemoving)
+            device = .disconnected
+            currentVolume = nil
+            liveVolume = nil
+        case .problem(let p, let vol):
+            job?.cancel.cancel(.deviceRemoving)
+            currentVolume = vol
+            if previous != .problem(p) {
+                store.tech(.error, "device", "problem \(p) on \(vol.path) (uuid=\(vol.uuid ?? "-"))")
+                store.record(ActivityEntry(kind: .failed, result: .failed, message: p.message))
+                notify(id: "device-\(p)", title: "Atenção ao dispositivo", body: p.message)
+            }
+            device = .problem(p)
+        }
+        publishSoon()
+        kick()
+    }
+
+    private func handle(_ event: SystemEvent) {
+        switch event {
+        case .volumeMounted(let path):
+            store.tech(.info, "device", "mounted \(path)")
+            validateDevice(reason: "mount")
+        case .volumeWillUnmount(let path):
+            releaseForEject(path: path, via: "finder")
+        case .volumeUnmounted(let path):
+            store.tech(.info, "device", "unmounted \(path)")
+            if case .ready(let ctx) = device, ctx.volumePath == path { validateDevice(reason: "unmount") }
+            else { refreshVolumeList(); publishSoon() }
+        case .willSleep:
+            store.tech(.info, "power", "will sleep")
+            sleeping = true
+            sleepingSince = Date()
+            job?.cancel.cancel(.sleeping)
+        case .didWake:
+            store.tech(.info, "power", "did wake")
+            control.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self else { return }
+                self.sleeping = false
+                self.sleepingSince = nil
+                for id in self.runtime.keys { self.runtime[id]?.needsFull = true }
+                self.validateDevice(reason: "wake")
+            }
+        }
+    }
+
+    /// Longest an unmount request waits for the running operation to let go of the device. Copies check for
+    /// cancellation between blocks, so this is normally a fraction of a second.
+    static let ejectReleaseTimeout: TimeInterval = 5
+
+    /// Called by Disk Arbitration (its own queue) before any volume is unmounted. For the destination: stop
+    /// scheduling, cancel the running operation, wait (bounded) until the worker is idle, then let the
+    /// unmount proceed. The interrupted copy leaves the previous copy of its file untouched.
+    private func unmountRequested(_ path: String) {
+        guard readyVolumePath.withLock({ $0 }) == path else { return }
+        runningCancel.withLock { $0 }?.cancel(.deviceRemoving)
+        let released = DispatchSemaphore(value: 0)
+        control.async { [self] in
+            releaseForEject(path: path, via: "disk arbitration")
+            // Queued after the job being cancelled (and after any job started before the line above).
+            worker.async { released.signal() }
+        }
+        if released.wait(timeout: .now() + Self.ejectReleaseTimeout) == .timedOut {
+            store.tech(.warning, "device", "unmount of \(path) approved while an operation is still running")
+        }
+    }
+
+    /// The user asked to eject the destination: nothing new is scheduled on it; the job is cancelled.
+    private func releaseForEject(path: String, via: String) {
+        dispatchPrecondition(condition: .onQueue(control))
+        guard case .ready(let ctx) = device, ctx.volumePath == path else { return }
+        store.tech(.info, "device", "eject requested (\(via)) for \(path): releasing")
+        job?.cancel.cancel(.deviceRemoving)
+        device = .disconnected
+        ejected = true
+        let name = currentVolume?.name ?? config.destination?.volumeName ?? "Dispositivo"
+        store.record(ActivityEntry(kind: .deviceDisconnected, result: .info, message: "\(name) ejetado. A sincronização será retomada quando ele for reconectado."))
+        // If the eject does not happen (volume kept busy by another app), pick the device up again.
+        control.asyncAfter(deadline: .now() + 15) { [weak self] in self?.validateDevice(reason: "eject check") }
+        publishSoon()
+    }
+
+    // MARK: - File events
+
+    private func restartWatcher() {
+        guard env.watchFiles else { return }
+        let paths = config.folders.map(\.sourcePath)
+        if watcher == nil {
+            watcher = FSEventsWatcher(queue: control) { [weak self] events in self?.handle(events) }
+        }
+        if watcher?.paths == paths, watcher?.isRunning == true { return }
+        if !(watcher?.start(paths: paths) ?? false) {
+            store.tech(.error, "watcher", "FSEvents stream failed to start for \(paths.count) paths")
+        }
+    }
+
+    private func handle(_ events: [FSEventsWatcher.Event]) {
+        let now = Date()
+        var touched = false
+        for e in events {
+            if e.idsWrapped { continue }
+            var path = e.path
+            while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+            for f in config.folders where path == f.sourcePath || path.hasPrefix(f.sourcePath + "/") || f.sourcePath.hasPrefix(path + "/") {
+            guard var rt = runtime[f.id] else { continue }
+            touched = true
+            if e.rootChanged || f.sourcePath.hasPrefix(path + "/") {
+                rt.needsFull = true; rt.sourceRetryAt = nil
+            } else if e.eventsWereDropped {
+                rt.needsFull = true
+            } else {
+                let rel = path == f.sourcePath ? "" : String(path.dropFirst(f.sourcePath.count + 1))
+                if Self.isInsideExcluded(rel, ExclusionMatcher(f.exclusions)) { runtime[f.id] = rt; continue }
+                rt.dirty.insert(SyncScope(path: rel, recursive: e.mustRescanSubtree))
+                if rt.dirty.count > 5000 { rt.dirty.removeAll(); rt.needsFull = true }
+                rt.firstDirtyAt = rt.firstDirtyAt ?? now
+                rt.lastEventAt = now
+                if rt.sourceProblem != nil { rt.sourceRetryAt = now }
+            }
+            runtime[f.id] = rt
+            }
+        }
+        guard touched else { return }
+        updateActivityAssertion()
+        // The audit gives way at the end of the file it is verifying (it resumes afterwards from there).
+        if let j = job, j.isAudit { j.yield.cancel(.superseded) }
+        publishSoon()
+        kick()
+    }
+
+    static func isInsideExcluded(_ rel: String, _ matcher: ExclusionMatcher) -> Bool { matcher.isInsideExcluded(rel) }
+
+    // MARK: - Scheduling
+
+    private var canRun: Bool {
+        guard !preferences.paused, !sleeping, !shuttingDown, spaceExhaustedAt == nil, case .ready = device else { return false }
+        return true
+    }
+
+    private func kick() {
+        dispatchPrecondition(condition: .onQueue(control))
+        guard job == nil, canRun, case .ready(let ctx) = device else { updateActivityAssertion(); publishSoon(); return }
+        let now = Date()
+        var nextWake: Date?
+        func wake(_ d: Date) { nextWake = min(nextWake ?? d, d) }
+
+        // 1. Folders that need a full reconciliation (startup, reconnection, wake, settings, periodic).
+        for f in config.folders where !f.isPaused {
+            guard let rt = runtime[f.id], rt.needsFull, rt.held == nil else { continue }
+            if let retry = rt.sourceRetryAt, retry > now { wake(retry); continue }
+            startSync(f, scopes: [.full], full: true, ctx: ctx)
+            return
+        }
+        // 2. Event-driven scopes, after the quiet period.
+        // The folder that has waited longest goes first, so continuous churn in one folder never starves others.
+        var dueFolder: (FolderMapping, Date)?
+        for f in config.folders where !f.isPaused {
+            guard let rt = runtime[f.id], !rt.dirty.isEmpty, rt.sourceProblem == nil else { continue }
+            let due = min((rt.lastEventAt ?? now).addingTimeInterval(env.debounce), (rt.firstDirtyAt ?? now).addingTimeInterval(env.maxDebounce))
+            if due <= now {
+                let waiting = rt.firstDirtyAt ?? now
+                if dueFolder == nil || waiting < dueFolder!.1 { dueFolder = (f, waiting) }
+            } else {
+                wake(due)
+            }
+        }
+        if let (f, _) = dueFolder, let rt = runtime[f.id] {
+            startSync(f, scopes: Array(rt.dirty), full: false, ctx: ctx)
+            return
+        }
+        // 3. Retries of pending items (bounded query: only what is due, plus the next due date).
+        let runnable = Set(config.folders.filter { !$0.isPaused && runtime[$0.id]?.sourceProblem == nil }.map(\.id))
+        var dueScopes: [UUID: Set<SyncScope>] = [:]
+        for issue in store.dueIssues(now: now, limit: 500) where runnable.contains(issue.folderID) {
+            guard let f = config.folders.first(where: { $0.id == issue.folderID }) else { continue }
+            dueScopes[f.id, default: []].insert(retryScope(for: issue, folder: f))
+        }
+        if let next = store.nextRetry(after: now, folders: runnable) { wake(next) }
+        if let (id, scopes) = dueScopes.first, let f = config.folders.first(where: { $0.id == id }) {
+            retryingIssues = Set(store.dueIssues(now: now, limit: 500).filter { $0.folderID == id }.map(\.relativePath))
+            startSync(f, scopes: Array(scopes), full: false, ctx: ctx)
+            return
+        }
+        // 4. Integrity audit, per folder (weekly or on request), only when nothing else is pending. A folder
+        // that cannot be verified now (source unavailable, deletions held, paused) never delays the others.
+        for f in config.folders where auditEligible(f) && (runtime[f.id]?.auditRequested == true || weeklyAuditDue(f, now: now)) {
+            startAudit(f, ctx: ctx)
+            return
+        }
+        scheduleWake(nextWake)
+        publishSoon()
+    }
+
+    private func retryScope(for issue: Issue, folder: FolderMapping) -> SyncScope {
+        if issue.relativePath.isEmpty { return .full }
+        var st = stat()
+        if lstat(folder.sourcePath + "/" + issue.relativePath, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR {
+            return SyncScope(path: issue.relativePath, recursive: true)
+        }
+        return SyncScope(path: RelPath.parent(issue.relativePath), recursive: false)
+    }
+
+    private func scheduleWake(_ date: Date?) {
+        wakeTimer?.cancel()
+        wakeTimer = nil
+        wakeAt = date
+        defer { updateActivityAssertion() }
+        guard let date else { return }
+        let t = DispatchSource.makeTimerSource(queue: control)
+        t.schedule(deadline: .now() + max(0.05, date.timeIntervalSinceNow), leeway: .milliseconds(200))
+        t.setEventHandler { [weak self] in self?.wakeTimer = nil; self?.kick() }
+        t.resume()
+        wakeTimer = t
+    }
+
+    private func auditEligible(_ f: FolderMapping) -> Bool {
+        guard !f.isPaused, let rt = runtime[f.id] else { return false }
+        return rt.verified && rt.held == nil && rt.sourceProblem == nil
+    }
+
+    static func auditKey(_ id: UUID) -> String { "audit.progress.\(id.uuidString)" }
+    static func auditDoneKey(_ id: UUID) -> String { "audit.done.\(id.uuidString)" }
+
+    /// Last completed audit of a folder (earlier versions kept a single date for all folders).
+    private func lastAudit(of f: FolderMapping) -> Date? {
+        store.meta(Self.auditDoneKey(f.id)).flatMap(Double.init).map { Date(timeIntervalSince1970: $0) } ?? preferences.lastAudit
+    }
+
+    private func weeklyAuditDue(_ f: FolderMapping, now: Date) -> Bool {
+        guard preferences.weeklyAudit else { return false }
+        guard let last = lastAudit(of: f) else { return true }
+        return now.timeIntervalSince(last) > 7 * 86400 || last > now.addingTimeInterval(86400) // clock moved back
+    }
+
+    private func startSync(_ f: FolderMapping, scopes: [SyncScope], full: Bool, ctx: DestinationContext) {
+        generation += 1
+        let gen = generation
+        let token = CancellationToken()
+        var rt = runtime[f.id] ?? FolderRuntime()
+        // Only what this job covers leaves the queue. A retry job must not swallow changes that are still in
+        // their quiet period elsewhere in the folder (they were lost until the next event or hourly pass).
+        rt.dirty = full ? [] : Self.remainingDirty(rt.dirty, after: scopes)
+        if rt.dirty.isEmpty { rt.firstDirtyAt = nil }
+        if full { rt.needsFull = false }
+        let approved = rt.approvedDeletions
+        runtime[f.id] = rt
+        job = RunningJob(folderID: f.id, kind: .sync(scopes: scopes, full: full), cancel: token, yield: CancellationToken(), generation: gen, startedAt: Date())
+        let stats = store.stats(folderID: f.id)
+        if full && !stats.initialDone {
+            store.record(ActivityEntry(kind: .syncStarted, result: .started, folderID: f.id, folderName: f.displayName,
+                                       sourcePath: f.sourcePath, destinationPath: ctx.folderRoot(f.destinationName),
+                                       message: "Primeira cópia de \(f.displayName) iniciada."))
+        }
+        store.tech(.info, "job", "start #\(gen) \(f.displayName) scopes=\(scopes.map(\.description).prefix(10)) full=\(full)")
+        // A folder under review (configuration restored from the backup) holds every deletion.
+        let underReview = config.foldersUnderReview?.contains(f.id) == true
+        let policy = underReview ? MassDeletionPolicy(enabled: true, maxFiles: 0) : config.massDeletion
+        let store = self.store, progress = self.progress
+        worker.async { [weak self] in
+            let runner = SyncRunner(folder: f, ctx: ctx, store: store, progress: progress, cancel: token, policy: policy, approvedDeletions: approved)
+            let outcome = runner.run(scopes: scopes)
+            guard let self else { return }
+            self.control.async { self.finishSync(gen, folder: f, scopes: scopes, full: full, outcome: outcome, firstCopy: full && !stats.initialDone) }
+        }
+        publishSoon()
+    }
+
+    /// Pending scopes not covered by the scopes a job is about to process.
+    static func remainingDirty(_ dirty: Set<SyncScope>, after scopes: [SyncScope]) -> Set<SyncScope> {
+        dirty.filter { d in
+            !scopes.contains { s in
+                s == d || (s.recursive && (s.path.isEmpty || d.path == s.path || d.path.hasPrefix(s.path + "/")))
+            }
+        }
+    }
+
+    private func finishSync(_ gen: Int, folder f: FolderMapping, scopes: [SyncScope], full: Bool, outcome: JobOutcome, firstCopy: Bool) {
+        guard job?.generation == gen else {
+            returnedAbandoned(gen)
+            return
+        }
+        job = nil
+        afterJobReturned()
+        store.tech(.info, "job", "end #\(gen) \(f.displayName): \(outcome.end) changes=\(outcome.changes) failures=\(outcome.failures) \(outcome.durationMs)ms")
+        guard var rt = runtime[f.id] else { kick(); return }
+
+        func requeue() {
+            if full { rt.needsFull = true } else { rt.dirty.formUnion(scopes); rt.firstDirtyAt = rt.firstDirtyAt ?? Date() }
+        }
+
+        switch outcome.end {
+        case .completed:
+            lostBackoff = 0
+            if rt.sourceProblem != nil {
+                store.record(ActivityEntry(kind: .info, result: .info, folderID: f.id, folderName: f.displayName,
+                                           message: "A pasta de origem \(f.displayName) está acessível novamente."))
+            }
+            rt.sourceProblem = nil
+            rt.sourceRetryAt = nil
+            var stats = store.stats(folderID: f.id)
+            if let held = outcome.heldDeletion {
+                rt.held = held
+                notify(id: "held-\(f.id)", title: "Confirme as exclusões",
+                       body: "\(held.count) itens deixariam de existir no espelho de \(f.displayName). Abra o Mirror para confirmar.", force: true)
+            } else {
+                rt.approvedDeletions = 0
+            }
+            if full, outcome.heldDeletion == nil, outcome.deleted == 0, config.foldersUnderReview?.contains(f.id) == true {
+                // A complete pass found nothing to delete: the restored configuration matches this mirror.
+                config.foldersUnderReview?.removeAll { $0 == f.id }
+                try? saveConfig()
+                store.tech(.info, "safety", "deletion review of \(f.displayName) ended: full pass needed no deletion")
+            }
+            if full {
+                if outcome.heldDeletion == nil { rt.verified = true }
+                if let scan = outcome.fullScan { stats.fileCount = scan.files; stats.totalBytes = scan.bytes }
+                if firstCopy, store.meta(Self.auditDoneKey(f.id)) == nil {
+                    // Just written: the first content check is due a week from now, like the others.
+                    store.setMeta(Self.auditDoneKey(f.id), String(Date().timeIntervalSince1970))
+                }
+                if firstCopy && outcome.failures == 0 && outcome.heldDeletion == nil {
+                    stats.initialDone = true
+                    store.record(ActivityEntry(kind: .syncCompleted, result: .completed, folderID: f.id, folderName: f.displayName,
+                                               message: "Primeira cópia de \(f.displayName) concluída: \(stats.fileCount) arquivos."))
+                } else if firstCopy {
+                    stats.initialDone = true
+                    store.record(ActivityEntry(kind: .syncCompleted, result: .completed, folderID: f.id, folderName: f.displayName,
+                                               message: "Primeira cópia de \(f.displayName) concluída. Alguns itens estão pendentes."))
+                }
+            }
+            stats.lastSuccess = Date()
+            store.saveStats(folderID: f.id, stats)
+            if outcome.changes > 0 && !firstCopy {
+                let n = outcome.changes
+                store.record(ActivityEntry(kind: .syncCompleted, result: .completed, folderID: f.id, folderName: f.displayName,
+                                           size: outcome.bytes, message: "\(n) \(n == 1 ? "item sincronizado" : "itens sincronizados") em \(f.displayName).",
+                                           durationMs: outcome.durationMs))
+            }
+        case .cancelled(let reason):
+            requeue()
+            store.tech(.info, "job", "cancelled: \(reason.rawValue)")
+        case .aborted(let failure):
+            requeue()
+            handleGlobalFailure(failure)
+        case .sourceUnavailable(let failure):
+            if rt.sourceProblem?.detail != failure.detail {
+                store.record(ActivityEntry(kind: .failed, result: .failed, folderID: f.id, folderName: f.displayName, sourcePath: f.sourcePath,
+                                           message: "\(f.displayName): \(failure.message)"))
+                notify(id: "source-\(f.id)", title: "Pasta de origem indisponível", body: "\(f.displayName): \(failure.message) Nenhuma cópia foi apagada.")
+            }
+            rt.sourceProblem = failure
+            rt.sourceRetryAt = Date().addingTimeInterval(300)
+            rt.needsFull = true
+        }
+        runtime[f.id] = rt
+        // Progress guarantee: an issue retried by this job that is still due (neither re-reported nor
+        // resolved) is pushed back, so a retry can never spin in a tight loop.
+        if !retryingIssues.isEmpty {
+            let stillDue = store.dueIssues(now: Date(), limit: 500).filter { $0.folderID == f.id && retryingIssues.contains($0.relativePath) }
+            for issue in stillDue { store.postponeIssue(issue) }
+            if !stillDue.isEmpty { store.tech(.warning, "schedule", "postponed \(stillDue.count) issue(s) not settled by their retry job") }
+            retryingIssues.removeAll()
+        }
+        notifyAttentionIfNeeded()
+        publishSoon()
+        kick()
+    }
+
+    private func handleGlobalFailure(_ failure: SyncFailure) {
+        store.tech(.error, "job", "global failure: \(failure)")
+        switch failure.kind {
+        case .destinationFull:
+            spaceExhaustedAt = Date()
+            spaceAtExhaustion = refreshLiveVolume()?.availableCapacity ?? liveVolume?.availableCapacity ?? 0
+            store.record(ActivityEntry(kind: .failed, result: .failed, message: failure.message))
+            notify(id: "full", title: "Dispositivo sem espaço", body: "O dispositivo está sem espaço disponível. A sincronização continuará quando houver espaço.")
+        case .destinationReadOnly:
+            device = .problem(.readOnly)
+        default:
+            // Released for an eject a moment ago: an operation that hit the unmounting volume is expected.
+            if case .disconnected = device, ejected { store.tech(.info, "job", "stopped by the eject"); return }
+            // Lost (or unexplained failure on the destination): re-check the device, with backoff if it is still mounted.
+            device = .disconnected
+            lostBackoff = min(max(lostBackoff * 3, 10), 600)
+            deviceRetryAt = Date().addingTimeInterval(lostBackoff)
+            let delay = lostBackoff
+            control.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, case .disconnected = self.device else { return }
+                self.deviceRetryAt = nil
+                self.validateDevice(reason: "after failure")
+            }
+            // Only to tell "unplugged" from "still mounted" in the history; the re-validation itself waits.
+            guard let dest = config.destination else { return }
+            let listVolumes = env.volumes
+            guard let probe = gate.run({ () -> (volumes: [VolumeInfo], gone: Bool) in
+                let v = listVolumes()
+                if case .notConnected = DestinationValidator.validate(dest, among: v) { return (v, true) }
+                return (v, false)
+            }) else { deviceNotResponding("after failure"); return }
+            volumes = probe.volumes
+            if probe.gone {
+                store.record(ActivityEntry(kind: .deviceDisconnected, result: .info, message: "\(dest.volumeName) desconectado."))
+                currentVolume = nil
+                liveVolume = nil
+            }
+        }
+    }
+
+    // MARK: - Integrity audit
+
+    /// Progress of a folder's audit round, persisted so that it survives restarts of the app and the Mac.
+    struct AuditProgress: Codable, Sendable {
+        var lastCompleted: String?
+        var filesChecked = 0
+        var bytesChecked: Int64 = 0
+        var mismatches = 0
+        var repaired = 0
+        var notVerified = 0
+
+        func adding(_ r: IntegrityAuditor.Result) -> AuditProgress {
+            var p = self
+            p.lastCompleted = r.lastCompleted ?? lastCompleted
+            p.filesChecked += r.filesChecked
+            p.bytesChecked += r.bytesChecked
+            p.mismatches += r.mismatches.count
+            p.repaired += r.repaired
+            p.notVerified += r.notVerified
+            return p
+        }
+    }
+
+    private func loadAuditProgress(_ id: UUID) -> AuditProgress {
+        guard let s = store.meta(Self.auditKey(id)), let p = try? JSONDecoder().decode(AuditProgress.self, from: Data(s.utf8)) else { return AuditProgress() }
+        return p
+    }
+
+    private static func saveAuditProgress(_ p: AuditProgress, id: UUID, store: MirrorStore) {
+        guard let data = try? JSONEncoder().encode(p) else { return }
+        store.setMeta(auditKey(id), String(decoding: data, as: UTF8.self))
+    }
+
+    private func startAudit(_ f: FolderMapping, ctx: DestinationContext) {
+        generation += 1
+        let gen = generation
+        let token = CancellationToken(), yield = CancellationToken()
+        job = RunningJob(folderID: f.id, kind: .audit, cancel: token, yield: yield, generation: gen, startedAt: Date())
+        let base = loadAuditProgress(f.id)
+        auditBase[gen] = base
+        store.tech(.info, "integrity", "audit start #\(gen) \(f.displayName)\(base.lastCompleted.map { " resuming after \($0)" } ?? "")")
+        let store = self.store, progress = self.progress
+        worker.async { [weak self] in
+            let auditor = IntegrityAuditor(folder: f, ctx: ctx, store: store, progress: progress, cancel: token, yield: yield,
+                                           resumeAfter: base.lastCompleted) { partial in
+                // Periodic checkpoint: a crash or forced quit loses at most the last few seconds of verification.
+                Self.saveAuditProgress(base.adding(partial), id: f.id, store: store)
+            }
+            let result = auditor.run()
+            guard let self else { return }
+            self.control.async { self.finishAudit(gen, folder: f, result: result) }
+        }
+        publishSoon()
+    }
+
+    /// Persisted progress of each running audit at its start (the totals of earlier, interrupted runs).
+    private var auditBase: [Int: AuditProgress] = [:]
+
+    private func finishAudit(_ gen: Int, folder f: FolderMapping, result: IntegrityAuditor.Result) {
+        let base = auditBase.removeValue(forKey: gen) ?? AuditProgress()
+        guard job?.generation == gen else { returnedAbandoned(gen); return }
+        job = nil
+        afterJobReturned()
+        let total = base.adding(result)
+        if let failure = result.deviceFailure {
+            // Never retried in a loop: the device is re-validated with backoff first.
+            Self.saveAuditProgress(total, id: f.id, store: store)
+            store.tech(.warning, "integrity", "audit \(f.displayName) stopped by device failure; will resume after \(total.lastCompleted ?? "-")")
+            handleGlobalFailure(failure)
+        } else if result.cancelled != nil {
+            Self.saveAuditProgress(total, id: f.id, store: store)
+        } else {
+            store.setMeta(Self.auditKey(f.id), nil)
+            let now = Date()
+            store.setMeta(Self.auditDoneKey(f.id), String(now.timeIntervalSince1970))
+            preferences.lastAudit = now
+            runtime[f.id]?.auditRequested = false
+            store.tech(.info, "integrity", "audit \(f.displayName): \(total.filesChecked) files, \(total.mismatches) mismatches, \(total.repaired) repaired, \(total.notVerified) not verified")
+            store.record(ActivityEntry(kind: .integrity, result: total.mismatches > total.repaired || total.notVerified > 0 ? .info : .completed,
+                                       folderID: f.id, folderName: f.displayName, size: total.bytesChecked,
+                                       message: Self.auditMessage(total, folderName: f.displayName)))
+        }
+        publishSoon()
+        kick()
+    }
+
+    static func auditMessage(_ t: AuditProgress, folderName: String) -> String {
+        var parts = ["Verificação de integridade de \(folderName) concluída: \(t.filesChecked) arquivo\(t.filesChecked == 1 ? "" : "s") conferido\(t.filesChecked == 1 ? "" : "s")"]
+        let pending = t.mismatches - t.repaired
+        if t.mismatches == 0 { parts.append("nenhuma divergência") }
+        if t.repaired > 0 { parts.append("\(t.repaired) cópia(s) divergente(s) substituída(s)") }
+        if pending > 0 { parts.append("\(pending) divergência(s) ainda pendente(s), que serão copiadas novamente") }
+        if t.notVerified > 0 { parts.append("\(t.notVerified) item(ns) não puderam ser verificados") }
+        return parts.joined(separator: ", ") + "."
+    }
+
+    static func auditMessage(_ r: IntegrityAuditor.Result, folderName: String = "") -> String {
+        let p = AuditProgress().adding(r)
+        return auditMessage(p, folderName: folderName.isEmpty ? "todas as pastas" : folderName)
+    }
+
+    /// The current job returned. If it had been stuck (another abandoned job blocking a new abandonment),
+    /// the device is checked again now that the worker is free.
+    private func afterJobReturned() {
+        refreshLiveVolumeIfReady()
+        guard waitingForStuckWorker else { return }
+        waitingForStuckWorker = false
+        if case .problem(.notResponding) = device, !gate.isStuck { validateDevice(reason: "job returned") }
+    }
+
+    /// Free space shown in the interface is refreshed after each job (cheap; through the gate).
+    private func refreshLiveVolumeIfReady() {
+        if case .ready = device { refreshLiveVolume() }
+    }
+
+    /// A job given up by the health monitor finally returned: its result is ignored (its folder was already
+    /// requeued) and the worker it occupied is free again.
+    private func returnedAbandoned(_ gen: Int) {
+        store.tech(.warning, "job", "ignored result of abandoned job #\(gen)")
+        if abandonedJobs.remove(gen) != nil, waitingForStuckWorker, abandonedJobs.isEmpty {
+            waitingForStuckWorker = false
+            store.tech(.info, "health", "abandoned worker returned")
+            // If the current job is still stuck, the health monitor can now give it up (one abandoned at a time).
+            if job == nil, case .problem(.notResponding) = device { validateDevice(reason: "worker returned") }
+        }
+    }
+
+    // MARK: - Health
+
+    private func startHealthTimer() {
+        let t = DispatchSource.makeTimerSource(queue: control)
+        t.schedule(deadline: .now() + env.healthInterval, repeating: env.healthInterval, leeway: .seconds(5))
+        t.setEventHandler { [weak self] in self?.healthTick() }
+        t.resume()
+        healthTimer = t
+    }
+
+    /// Free space and other live values of the destination volume, read through the gate.
+    @discardableResult
+    private func refreshLiveVolume() -> VolumeInfo? {
+        guard let path = currentVolume?.path else { return nil }
+        guard let v = gate.run({ VolumeInspector.inspect(path: path) }) else { deviceNotResponding("volume info"); return nil }
+        if let v { liveVolume = v; liveVolume?.name = currentVolume?.name ?? v.name }
+        return v
+    }
+
+    private func healthTick() {
+        let now = Date()
+        // This timer only fires while the Mac is awake: if the wake notification was missed, recover.
+        if sleeping, let since = sleepingSince, now.timeIntervalSince(since) > 120 {
+            store.tech(.warning, "health", "wake notification missed; resuming")
+            sleeping = false
+            sleepingSince = nil
+            for id in runtime.keys { runtime[id]?.needsFull = true }
+            validateDevice(reason: "missed wake")
+        }
+        // The device state must not depend only on system notifications, which can be missed.
+        switch device {
+        case .ready(let ctx):
+            // Through the gate: a disk that stopped responding is noticed here (and the job cancelled),
+            // without ever holding the control queue for long.
+            let checkRoot = job == nil
+            guard let alive = gate.run({ () -> (Bool, VolumeInfo?) in
+                let ok = !checkRoot || DestinationGuard.isRootAlive(ctx)
+                return (ok, ok ? VolumeInspector.inspect(path: ctx.volumePath) : nil)
+            }) else { deviceNotResponding("health check"); break }
+            if let live = alive.1 { liveVolume = live; liveVolume?.name = currentVolume?.name ?? live.name }
+            if !alive.0 {
+                store.tech(.warning, "health", "device root no longer reachable; re-validating")
+                validateDevice(reason: "health check")
+            }
+        case .disconnected, .problem:
+            if config.destination != nil, deviceRetryAt == nil, now.timeIntervalSince(lastDeviceRecheck) >= env.healthInterval * 2 {
+                lastDeviceRecheck = now
+                validateDevice(reason: "periodic check")
+            }
+        case .notConfigured:
+            break
+        }
+        let p = progress.snapshot
+        let pendingSince = runtime.values.compactMap(\.firstDirtyAt).min()
+        let hasWork = runtime.values.contains { $0.needsFull || !$0.dirty.isEmpty }
+        let input = HealthMonitor.Input(jobRunning: job != nil, lastProgressAt: job == nil ? nil : max(p.lastProgressAt, job!.startedAt),
+                                        stallCancelRequestedAt: job?.stallCancelRequestedAt, schedulableWork: hasWork,
+                                        workPendingSince: pendingSince, canRun: canRun,
+                                        watcherExpected: env.watchFiles && !config.folders.isEmpty, watcherRunning: watcher?.isRunning ?? false)
+        for action in HealthMonitor.evaluate(input, limits: env.healthLimits, now: now) {
+            switch action {
+            case .cancelStalledJob:
+                store.tech(.warning, "health", "job #\(job!.generation) without progress for \(Int(env.healthLimits.stallTimeout))s: cancelling")
+                job?.stallCancelRequestedAt = now
+                job?.cancel.cancel(.stalled)
+            case .abandonWorker:
+                guard let j = job else { break }
+                // At most one abandoned worker at a time: if an earlier one is still stuck in the system, do not
+                // start another thread that would likely get stuck the same way. Wait, and say so.
+                if !abandonedJobs.isEmpty {
+                    if !waitingForStuckWorker {
+                        waitingForStuckWorker = true
+                        store.tech(.error, "health", "job #\(j.generation) stuck while job(s) \(abandonedJobs.sorted()) still stuck: not abandoning again")
+                        device = .problem(.notResponding)
+                        store.record(ActivityEntry(kind: .failed, result: .failed, message: DestinationProblem.notResponding.message))
+                        notify(id: "device-notResponding", title: "Atenção ao dispositivo", body: DestinationProblem.notResponding.message)
+                        publishSoon()
+                    }
+                    break
+                }
+                store.tech(.error, "health", "job #\(j.generation) did not stop; abandoning worker and revalidating device")
+                abandonedJobs.insert(j.generation)
+                auditBase[j.generation] = nil
+                job = nil
+                worker = DispatchQueue(label: "mirror.worker.\(generation)", qos: .utility)
+                runtime[j.folderID]?.needsFull = true
+                progress.reset()
+                // Identity and reachability are checked again (through the gate) before anything else runs.
+                validateDevice(reason: "health")
+            case .kickScheduler:
+                store.tech(.warning, "health", "pending work not scheduled; kicking")
+                kick()
+            case .restartWatcher:
+                store.tech(.warning, "health", "file watcher not running; restarting")
+                watcher?.stop()
+                restartWatcher()
+                for id in runtime.keys { runtime[id]?.needsFull = true }
+            }
+        }
+
+        // Out of space: retry when space was freed or every 5 minutes.
+        if let at = spaceExhaustedAt {
+            let available = refreshLiveVolume()?.availableCapacity ?? 0
+            if available > spaceAtExhaustion + (64 << 20) || now.timeIntervalSince(at) > 300 {
+                spaceExhaustedAt = nil
+                for id in runtime.keys { runtime[id]?.needsFull = true }
+            }
+        }
+        // Periodic reconciliation.
+        if now.timeIntervalSince(lastReconcileAt) >= Double(preferences.reconcileIntervalMinutes) * 60 {
+            lastReconcileAt = now
+            store.tech(.info, "schedule", "periodic reconciliation")
+            for f in config.folders { runtime[f.id]?.needsFull = true }
+        }
+        // Retention, daily.
+        if now.timeIntervalSince(lastRetentionAt) > 86400 {
+            lastRetentionAt = now
+            let removed = store.applyRetention(activityDays: preferences.activityRetentionDays)
+            store.tech(.info, "retention", "removed \(removed) old log rows")
+        }
+        notifyAttentionIfNeeded()
+        kick()
+        publishSoon()
+    }
+
+    // MARK: - Notifications
+
+    private func notify(id: String, title: String, body: String, force: Bool = false) {
+        guard preferences.notificationsEnabled, let notifier else { return }
+        if !force, let last = lastNotified[id], Date().timeIntervalSince(last) < 3600 { return }
+        lastNotified[id] = Date()
+        notifier.notify(id: id, title: title, body: body)
+    }
+
+    private func notifyAttentionIfNeeded() {
+        let attention = store.issues(limit: 5000).filter(\.needsAttention)
+        let fresh = attention.filter { !notifiedIssues.contains($0.id) }
+        notifiedIssues = notifiedIssues.intersection(Set(attention.map(\.id)))
+        guard !fresh.isEmpty else { return }
+        fresh.forEach { notifiedIssues.insert($0.id) }
+        let body = fresh.count == 1
+            ? "\(RelPath.name(fresh[0].relativePath)): \(fresh[0].displayMessage) Os demais arquivos continuam sendo sincronizados."
+            : "\(fresh.count) itens precisam da sua atenção. Os demais arquivos continuam sendo sincronizados."
+        notify(id: "attention", title: "Alguns arquivos precisam da sua atenção", body: body)
+    }
+
+    // MARK: - Snapshot
+
+    private func publishSoon() {
+        guard !publishScheduled, onSnapshot != nil else { return }
+        publishScheduled = true
+        control.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            self.publishScheduled = false
+            let snap = self.buildSnapshot()
+            self.onSnapshot?(snap)
+            if self.job != nil, self.interfaceVisible { self.control.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.publishSoon() } }
+        }
+    }
+
+    private func buildSnapshot() -> StatusSnapshot {
+        // Bounded: the UI shows at most this many items; counts come from the full table.
+        let issues = store.issues(limit: 1000)
+        let issuesByFolder = Dictionary(grouping: issues, by: \.folderID)
+        let issueCounts = store.issueCounts()
+        var folders: [FolderSnapshot] = []
+        var lastSuccess: Date?
+        var syncedFiles = 0
+        let ready: DestinationContext? = { if case .ready(let c) = device { return c }; return nil }()
+
+        for f in config.folders {
+            let rt = runtime[f.id] ?? FolderRuntime()
+            let stats = store.stats(folderID: f.id)
+            let fIssues = issuesByFolder[f.id] ?? []
+            if let d = stats.lastSuccess { lastSuccess = max(lastSuccess ?? d, d) }
+            syncedFiles += stats.fileCount
+            var status: FolderStatus
+            var detail: String?
+            let running = job?.folderID == f.id && job?.isAudit == false
+            if f.isPaused { status = .paused }
+            else if rt.held != nil { status = .needsConfirmation; detail = "\(rt.held!.count) exclusões aguardam confirmação." }
+            else if let p = rt.sourceProblem { status = .sourceUnavailable; detail = p.message }
+            else if ready == nil { status = .waitingDevice }
+            else if running { status = stats.initialDone ? .syncing : .initialCopy }
+            else if rt.needsFull || !rt.dirty.isEmpty || !rt.verified { status = .pending }
+            else if fIssues.contains(where: \.needsAttention) { status = .attention; detail = "\(fIssues.filter(\.needsAttention).count) item(ns) precisam de atenção." }
+            else if fIssues.contains(where: { $0.kind == .busy }) { status = .waitingFile; detail = "Aguardando o arquivo terminar de ser salvo." }
+            else if !fIssues.isEmpty { status = .partial; detail = "\(issueCounts[f.id] ?? fIssues.count) item(ns) pendente(s)." }
+            else { status = .synced }
+            if !f.isPaused, status != .attention, status != .sourceUnavailable, status != .needsConfirmation,
+               fIssues.contains(where: \.needsAttention), status == .synced { status = .attention }
+            folders.append(FolderSnapshot(
+                id: f.id, name: f.displayName, sourcePath: f.sourcePath,
+                destinationPath: ready.map { $0.folderRoot(f.destinationName) } ?? config.destination.map { "/Volumes/\($0.volumeName)/\($0.rootName)/\(f.destinationName)" },
+                exclusions: f.exclusions, status: status, statusDetail: detail, fileCount: stats.fileCount, totalBytes: stats.totalBytes,
+                lastSuccess: stats.lastSuccess, initialDone: stats.initialDone, isPaused: f.isPaused, issueCount: issueCounts[f.id] ?? fIssues.count,
+                heldDeletion: rt.held, sourceReplaced: rt.sourceProblem?.detail.contains("replaced") ?? false))
+        }
+
+        // Overall status: the most urgent condition wins. "Synced" only when nothing at all is pending.
+        var overall: OverallStatus
+        var message: String
+        let active = config.folders.filter { !$0.isPaused }
+        let statuses = folders.filter { !$0.isPaused }.map(\.status)
+        if config.destination == nil {
+            overall = .notConfigured; message = "Conecte um dispositivo externo e escolha-o como destino."
+        } else if case .problem(let p) = device {
+            overall = (p == .foreignMirror || p == .identityUncertain) ? .critical : .attention; message = p.message
+        } else if preferences.paused {
+            overall = .paused; message = "Nenhuma alteração será copiada até você retomar."
+        } else if case .disconnected = device {
+            overall = .waitingDevice
+            message = ejected ? "Dispositivo ejetado. A sincronização será retomada quando ele for reconectado."
+                              : "Dispositivo desconectado. A sincronização será retomada automaticamente quando ele for reconectado."
+        } else if spaceExhaustedAt != nil {
+            overall = .attention; message = "O dispositivo está sem espaço disponível."
+        } else if config.folders.isEmpty {
+            overall = .noFolders; message = "Adicione as pastas que deseja espelhar."
+        } else if statuses.contains(.needsConfirmation) {
+            let review = folders.contains { $0.status == .needsConfirmation && config.foldersUnderReview?.contains($0.id) == true }
+            overall = .attention
+            message = review ? "Exclusões aguardam sua confirmação: a configuração do Mirror foi restaurada de uma cópia de segurança."
+                             : "Exclusões em grande quantidade aguardam sua confirmação."
+        } else if statuses.contains(.sourceUnavailable) {
+            overall = .attention; message = "Uma pasta de origem não está acessível. Nenhuma cópia foi apagada."
+        } else if statuses.contains(.attention) {
+            overall = .attention; message = "Alguns arquivos precisam da sua atenção. Os demais continuam sendo sincronizados."
+        } else if statuses.contains(.initialCopy) {
+            overall = .initialCopy; message = "Copiando os arquivos pela primeira vez."
+        } else if statuses.contains(.syncing) {
+            overall = .syncing; message = "Copiando alterações para o dispositivo."
+        } else if statuses.contains(.pending) {
+            overall = .preparing; message = "Verificando as pastas."
+        } else if statuses.contains(.waitingFile) {
+            overall = .waitingFile; message = "Aguardando o arquivo terminar de ser salvo."
+        } else if statuses.contains(.partial) {
+            overall = .partial; message = "Alguns arquivos estão temporariamente indisponíveis. Tentaremos novamente."
+        } else if active.isEmpty {
+            overall = .paused; message = "Todas as pastas estão pausadas."
+        } else {
+            overall = .synced; message = "Seus arquivos estão espelhados no dispositivo."
+        }
+
+        var prog: ProgressSnapshot?
+        if let j = job {
+            let p = progress.snapshot
+            prog = ProgressSnapshot(folderName: config.folders.first { $0.id == j.folderID }?.displayName, phase: p.phase,
+                                    currentItem: p.currentItem,
+                                    currentItemFraction: p.currentItemBytes > 0 ? Double(p.currentItemCopied) / Double(p.currentItemBytes) : nil,
+                                    itemsDone: p.itemsDone, bytesDone: p.bytesDone)
+        }
+        let deviceSnap = config.destination.map { d in
+            DeviceSnapshot(name: d.volumeName, isConnected: ready != nil, volume: ready != nil ? (liveVolume ?? currentVolume) : currentVolume,
+                           problem: { if case .problem(let p) = device { return p }; return nil }(), rootPath: ready?.rootPath)
+        }
+        let pending = runtime.values.reduce(0) { $0 + $1.dirty.count } + issues.filter { !$0.needsAttention }.count
+        var snapshot = StatusSnapshot(overall: overall, message: message, device: deviceSnap, folders: folders, issues: issues,
+                              progress: prog, lastSuccessfulSync: lastSuccess, pendingOperations: pending, isPaused: preferences.paused,
+                              syncedFileCount: syncedFiles, availableVolumes: volumes, spaceExhausted: spaceExhaustedAt != nil,
+                              auditRunning: job?.isAudit == true || runtime.values.contains { $0.auditRequested }, lastAudit: preferences.lastAudit, startupWarning: startupWarning)
+        snapshot.deviceEjected = ejected && device == .disconnected
+        return snapshot
+    }
+}
+
+extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}

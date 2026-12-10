@@ -1,0 +1,195 @@
+# Arquitetura — Mirror
+
+> Documento estrutural. Também serve como o **relatório inicial de planejamento** (Etapa 1).
+> Atualize-o quando uma decisão mudar; registre a mudança em `docs/changes/CHANGELOG.md`.
+
+## 1. Entendimento do produto
+
+Mirror é um utilitário de barra de menus para macOS que mantém **pastas escolhidas do Mac espelhadas,
+em sentido único, em um dispositivo externo** (SSD, HD, pen-drive). O Mac é sempre a fonte da verdade.
+Os arquivos no destino ficam em formato original, em pastas comuns, legíveis pelo Finder sem o app.
+
+Não é backup versionado, não é nuvem, não é sincronização bidirecional. É um espelho físico, local,
+contínuo, que precisa funcionar por semanas sem intervenção e **nunca** pode pôr em risco a origem,
+outros dados do dispositivo ou apagar cópias por engano.
+
+### Regra permanente e inegociável: indisponibilidade não é exclusão (1.0.4)
+
+> **A indisponibilidade de um dispositivo ou diretório jamais deve ser interpretada como ausência
+> legítima de seus arquivos.**
+>
+> O Mirror se adapta à disponibilidade do dispositivo; nunca compromete dados em razão dela.
+
+Consequências obrigatórias para qualquer código, atual ou futuro:
+- Só uma exclusão **observada na origem**, que foi listada **por completo e sem erro**, pode gerar a
+  exclusão correspondente no espelho. Mesmo assim ela passa pela barreira de exclusões em massa.
+- Nenhuma das situações abaixo gera exclusão no destino. Cada uma tem um tratamento próprio:
+  - pasta de origem inacessível, sem permissão, desmontada, substituída ou com arquivos não baixados (*dataless*);
+  - falha de leitura;
+  - destino ejetado, desconectado, sem energia, sem resposta, desmontado, com caminho de montagem
+    alterado ou trocado por outro dispositivo;
+  - falha de gravação.
+- Antes de qualquer gravação, substituição, movimento ou exclusão no destino, a identidade do
+  dispositivo (marcador) e a pertença do caminho à raiz gerenciada são reconferidas no próprio
+  dispositivo (`DestinationGuard`). Nada é gravado fora da raiz gerenciada nem no disco interno.
+- A segurança não depende de avisos do sistema (ejeção, desligamento). Toda gravação é atômica e
+  durável por construção (temporário, confirmação, `rename`), e cada abertura do app reconcilia a partir
+  do disco antes de afirmar que tudo está sincronizado.
+
+## 2. Ambiente analisado (09/12/2026)
+
+| Item | Encontrado | Consequência |
+|---|---|---|
+| Hardware | Apple Silicon (arm64), 8 GB RAM | Build arm64 nativo |
+| macOS | 26.4.1 | SDK 26.4 disponível |
+| Xcode | **Não instalado** (só Command Line Tools) | Projeto em **Swift Package Manager**; o `.app` é montado por script (`scripts/build-app.sh`). Xcode não é necessário. |
+| Swift | 6.3.1 | Swift 6, concorrência estrita |
+| XCTest | **Indisponível** nas CLT | Testes com **Swift Testing** (`import Testing`), que está nas CLT mas fora do caminho padrão — `scripts/test.sh` passa os caminhos. |
+| rsync | `/usr/bin/rsync` = **openrsync**, protocolo 29 | Ver §5 — reprovado como motor. |
+| Dispositivo real | `/Volumes/NVMe` (APFS, 477 GB) | **Nunca usado em testes destrutivos.** Testes usam imagens de disco (`hdiutil`). |
+
+## 3. Versão mínima do macOS: 14.0 (Sonoma)
+
+- `MenuBarExtra`, `SMAppService`, `Window` scene: macOS 13+.
+- Framework `Observation` (`@Observable`): macOS 14+. Simplifica a ponte motor → interface.
+- `F_BARRIERFSYNC`: macOS 11+.
+- O Mac alvo (M2) roda qualquer versão ≥ 13; 14 é o piso razoável com Observation.
+
+## 4. Stack definitiva
+
+| Tecnologia | Uso | Decisão |
+|---|---|---|
+| Swift 6 + SwiftUI | App e motor | ✅ |
+| FSEvents (C API) | Monitoramento de origem, nível de diretório | ✅ |
+| **rsync** | — | ❌ **Substituído** (§5) |
+| `fcopyfile(3)` / `removefile(3)` / `rename(2)` | Cópia, exclusão e substituição atômica | ✅ primitivas consolidadas da libSystem |
+| Disk Arbitration | Só a **aprovação de desmontagem** (`DARegisterDiskUnmountApprovalCallback`), para liberar o destino antes de qualquer ejeção (1.0.4, D20) | ✅ restrito. Identificação de volumes continua com `URLResourceValues` + `statfs` |
+| NSWorkspace | montagem, desmontagem, `willUnmount`, repouso/despertar | ✅ |
+| SQLite (libsqlite3 do sistema) | Atividade, log técnico, pendências, estatísticas | ✅ sem dependência externa |
+| JSON em Application Support | Configuração (destino, pastas, exclusões) | ✅ dado estruturado e versionado; gravação atômica |
+| UserDefaults | Preferências simples (intervalo, notificações, aparência, retenção) | ✅ |
+| SMAppService.mainApp | Abrir ao iniciar sessão | ✅ |
+| MenuBarExtra | Barra de menus | ✅ |
+| CryptoKit (SHA-256) | Auditoria de integridade | ✅ |
+| Swift Testing | Testes | ✅ (XCTest indisponível sem Xcode) |
+| UserNotifications | Alertas relevantes | ✅ |
+
+Dependências externas: **nenhuma**.
+
+## 5. Por que não rsync (justificativa técnica)
+
+O `rsync` do macOS 26 é o **openrsync** (reimplementação BSD, protocolo 29). Testado aqui:
+
+1. **Falha de segurança comprovada**: com `--delete`, quando um subdiretório da origem ficou ilegível
+   (`chmod 000`), o openrsync emitiu um *warning* e **apagou as cópias desse subdiretório no destino**.
+   O rsync GNU 3.x pula exclusões após erro de E/S; o openrsync não. Isso viola diretamente a §8.4
+   do requisito ("falha de leitura não pode virar exclusão").
+2. Saída textual (`--itemize-changes`) com formato próprio — classificar erros por arquivo exigiria
+   *parsing* frágil de stderr.
+3. Não há como validar a identidade do volume entre operações, nem segurar exclusões em massa
+   para confirmação, nem distinguir "arquivo não materializado (iCloud)" de "excluído".
+4. Em cópia local→local o rsync já usa `--whole-file`: o algoritmo delta (o seu grande trunfo)
+   não traz benefício aqui.
+
+**Alternativa adotada:** motor próprio **fino**, que *não* reimplementa cópia de dados: usa
+`fcopyfile(3)` (mesma primitiva do Finder/`cp`, trata xattrs, resource forks e AppleDouble em exFAT),
+`removefile(3)` (remoção recursiva sem seguir links) e `rename(2)` (substituição atômica). O que é
+nosso é o **planejamento** (diff de metadados) e as **regras de segurança** — exatamente o que o
+rsync não oferece com garantia.
+
+## 6. Arquitetura proposta
+
+```
+┌──────────────────── Mirror.app (SwiftUI) ───────────────────┐
+│ MenuBarExtra │ Janela: Visão geral · Pastas · Atividade ·   │
+│              │ Ajustes │ Onboarding de dispositivo          │
+│                 AppModel (@Observable, MainActor)           │
+└──────────────▲──────────────────────────────┬───────────────┘
+   StatusSnapshot (valor imutável, ≤4 Hz)     │ comandos
+┌──────────────┴──────────────────────────────▼───────────────┐
+│ MirrorCore (biblioteca, sem UI, testável)                   │
+│                                                             │
+│  MirrorService ── fila serial "control" (todo o estado)     │
+│   ├ ConfigStore (JSON)      ├ VolumeMonitor (NSWorkspace)   │
+│   ├ FSEventsWatcher         ├ DestinationValidator          │
+│   ├ Scheduler (escopos sujos, debounce, retry, periódico)   │
+│   ├ HealthMonitor (watchdog brando)                         │
+│   └ SyncEngine ── fila serial "worker" (toda a E/S)         │
+│        TreeScanner → Planner (puro) → Executor              │
+│        FileCopier (fcopyfile+tmp+rename) · DestinationGuard │
+│        MassDeletionGuard · ErrorClassifier                  │
+│  Database (SQLite) ← ActivityLog · IssueStore · Stats       │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Modelo de concorrência** — deliberadamente simples e previsível:
+- Uma fila serial *control* possui todo o estado mutável do serviço (sem *locks* espalhados).
+- Uma fila serial *worker* executa a E/S. **Uma única operação de sincronização por vez** sobre
+  o destino: elimina por construção operações concorrentes conflitantes.
+- E/S bloqueante não roda no *pool* cooperativo do Swift (que tem poucas threads); roda na thread
+  dedicada do worker. Total de threads do app fica constante.
+- A fila *control* não faz E/S de dispositivo diretamente: leituras e gravações pequenas (volumes,
+  validação, marcador, raiz, espaço livre) passam pelo **portão de dispositivo** (`DeviceGate`, fila serial
+  própria, espera máxima de 30 s, falha imediata enquanto uma chamada anterior estiver presa). Assim um
+  disco travado no sistema nunca paralisa eventos, agendamento, monitor de saúde, cancelamento ou
+  encerramento (1.0.2). No pior caso ficam presas uma thread do portão e um worker abandonado — nunca mais.
+- Cancelamento por *flag* atômica verificada entre operações e no *callback* de progresso do `fcopyfile`.
+- Interface recebe *snapshots* imutáveis; nunca toca no sistema de arquivos diretamente.
+
+## 7. Decisões arquiteturais (ADR resumidos)
+
+| # | Decisão | Justificativa |
+|---|---|---|
+| D1 | SwiftPM, sem Xcode | Ambiente não tem Xcode; SwiftPM compila SwiftUI normalmente. |
+| D2 | Motor próprio fino sobre `fcopyfile`/`rename`/`removefile` | §5. |
+| D3 | Filas seriais em vez de *actors* no núcleo | E/S bloqueante longa + callbacks C (FSEvents, copyfile). Filas dão ordem total e zero reentrância. |
+| D4 | FSEvents por diretório (sem `FileEvents`) | Volume de eventos 10–100× menor; o motor sempre re-lista o diretório, então o detalhe por arquivo é redundante. |
+| D5 | Sem índice persistente de arquivos | O estado verdadeiro é sempre lido do disco (origem e destino). Menos estado = menos inconsistência. `stat` de 100 mil arquivos custa segundos. |
+| D6 | Temporários em `<raiz>/.mirror/tmp`, no próprio volume | `rename(2)` atômico; temporários isolados, limpos na inicialização. |
+| D7 | Exclusões adiadas e contadas antes de executar | Permite a barreira de exclusão em massa. |
+| D8 | Identidade = UUID do volume **e** token aleatório gravado no volume | Nome e caminho nunca identificam. Volume sem UUID só é aceito com token + capacidade iguais. |
+| D9 | App não-sandbox, assinatura *ad-hoc* | Sandbox exigiria entitlements e assinatura de desenvolvedor. Acesso a pastas via seletor nativo; TCC pede permissão quando necessário. |
+| D10 | Um dispositivo de destino ativo | Requisito fala em "o dispositivo"; reduz estados. Multidestino fica fora de escopo. |
+| D11 | Disk Arbitration só para aprovar desmontagens (revista na 1.0.4) | Identificação e eventos de montagem continuam com `NSWorkspace`/`statfs` (§4). Ver D20. |
+| D12 | Identidade reconferida pelo marcador a cada trabalho, antes de exclusões e de reparos (1.0.1) | `st_dev` e ponto de montagem podem ser herdados por outro disco; a guarda por `st_dev` sozinha não basta (AUDIT-2 A-02). |
+| D13 | Confirmação de gravação por formato: barreira em APFS/HFS+, descarga completa em exFAT/FAT32; sem confirmação, nada é instalado (1.0.1) | Formatos sem *journaling* não ordenam dados e `rename` com barreira (AUDIT-2 A-01/A-11). Durabilidade em lote foi rejeitada. |
+| D14 | Estado do dispositivo revalidado periodicamente pelo monitor de saúde, não só por notificações (1.0.1) | Notificações podem ser perdidas; um app "normal" que não sincroniza é a pior falha (AUDIT-2 A-03). |
+| D15 | Injeção de falhas só para testes, por raiz gerenciada (`FaultInjection`) (1.0.1) | Permite simular falhas de gravação/confirmação/rename/remoção em testes paralelos; inativa no app (uma leitura atômica). |
+| D16 | Aplicativo convencional, sem supervisor (1.0.2) | Decisão de produto (antigo A-16): sem LaunchAgent/LaunchDaemon, processo auxiliar ou reabertura automática. Início na sessão só por `SMAppService.mainApp`. Autorrecuperação existe **dentro** do processo (monitor de saúde, revalidação, novas tentativas); nada supervisiona a existência do processo. Após falha, a próxima abertura reconcilia tudo a partir do disco (D5). |
+| D17 | Portão de dispositivo com espera limitada para a E/S da fila de controle (1.0.2) | Uma chamada presa no núcleo não é interrompível; o portão limita o tempo de espera, impede acúmulo de threads e revalida sozinho quando ela volta (AUDIT-3 C-01). Mudança mínima: o código de controle continua síncrono. |
+| D18 | Instalação de cópia exige estabilidade antes e identidade igual depois, incluindo `ctime` (1.0.2) | A cópia "sem estabilidade" da 1.0.1 podia instalar um estado intermediário no lugar de uma cópia íntegra. `ctime` não pode ser restaurado por programas (AUDIT-3 C-03). |
+| D20 | Ejeção percebida antes da desmontagem, por qualquer meio (1.0.4) | `NSWorkspace.willUnmount` só é enviado pelo Finder, e depois do pedido; uma cópia em andamento mantinha o volume ocupado e a ejeção podia falhar ("disco em uso"; reproduzido com `diskutil unmount` em imagem de disco). O app registra uma aprovação de desmontagem no Disk Arbitration (`UnmountApproval`). Ao ser consultado, ele para de agendar, cancela a cópia, espera no máximo 5 s a fila de E/S ficar livre e **sempre aprova**: nunca segura o dispositivo. Estado "Dispositivo ejetado", sem erro. Nenhum processo ou agente adicional. |
+| D21 | Identidade reconferida imediatamente antes de cada substituição, movimento e exclusão (1.0.4) | D12 conferia o marcador no início de cada trabalho. Entre esse momento e uma operação, outro disco ligado na mesma porta pode herdar o mesmo `st_dev` e o mesmo caminho de montagem. Custo: uma leitura do marcador (poucos µs) por operação. Depois da conferência, o `rename` fica preso ao dispositivo verificado (temporário em outro disco falha com `EXDEV`) e a exclusão de diretórios usa descritores abertos nele. |
+| D19 | Detecção dirigida por `ctime` + verificação de integridade por pasta, retomável por caminho (1.0.2) | Reescritas com mesmo tamanho e data são achadas na reconciliação seguinte sem ler arquivos inalterados; a verificação semanal continua como rede de proteção, inclusive em exFAT/FAT32 (AUDIT-3 C-06/C-07). Sem índice persistente de arquivos (D5 mantida). |
+
+## 8. Estrutura no dispositivo
+
+```
+/Volumes/<SSD>/
+└── Mirror/                      ← raiz gerenciada (única área onde o app escreve)
+    ├── .mirror/
+    │   ├── volume.json          ← token de identidade + manifesto das pastas
+    │   └── tmp/                 ← transferências em andamento
+    ├── Documentos/              ← espelho de ~/Documents (estrutura original)
+    └── Projetos/
+```
+Nada fora de `Mirror/` é lido para exclusão, alterado ou removido.
+
+## 9. Estrutura de código
+
+```
+Package.swift
+sources/mirror-core/      núcleo (sem SwiftUI)
+  models/ errors/ storage/ activity-log/ device-manager/ file-watcher/
+  safety/ health-monitor/ service/
+  sync-engine/{scanning,planning,execution,retry,integrity}
+sources/mirror/          app SwiftUI
+  app/ features/{overview,folders,activity,settings,menu-bar,onboarding} components/ resources/
+tests/mirror-core-tests/
+scripts/                 build-app.sh, make-dmg.sh, test.sh, make-icon.swift
+docs/
+```
+
+Documentos relacionados: [SYNC_ENGINE.md](SYNC_ENGINE.md), [SECURITY.md](SECURITY.md),
+[RELIABILITY.md](RELIABILITY.md), [DATA_MODEL.md](DATA_MODEL.md), [../development/ROADMAP.md](../development/ROADMAP.md),
+[../development/TESTING.md](../development/TESTING.md).
