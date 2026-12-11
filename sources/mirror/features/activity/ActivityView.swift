@@ -12,6 +12,8 @@ struct ActivityView: View {
     @State private var kindFilter: KindFilter = .all
     @State private var resultFilter: ResultFilter = .all
     @State private var loading = false
+    @State private var showDetail = false
+    @State private var requestID = UUID()
 
     enum Period: String, CaseIterable, Identifiable {
         case today = "Hoje", week = "7 dias", month = "30 dias", all = "Tudo"
@@ -63,14 +65,25 @@ struct ActivityView: View {
         VStack(spacing: 0) {
             filterBar
             Divider()
-            HStack(spacing: 0) {
-                list.frame(maxWidth: .infinity, maxHeight: .infinity)
+            list.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if selection != nil {
                 Divider()
-                detail.frame(width: 300).frame(maxHeight: .infinity)
+                HStack {
+                    Text("Registro selecionado").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Ver detalhes…") { showDetail = true }
+                }.padding(12)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Atividade")
+        .sheet(isPresented: $showDetail) {
+            VStack(spacing: 0) {
+                detail
+                Divider()
+                HStack { Spacer(); Button("Fechar") { showDetail = false }.keyboardShortcut(.cancelAction) }.padding(16)
+            }.frame(width: 480, height: 500)
+        }
         .toolbar {
             ToolbarItem {
                 Menu {
@@ -89,7 +102,7 @@ struct ActivityView: View {
             // Live refresh while visible on screen (not while the window is minimized, hidden or covered).
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                if model.interfaceVisible { reload() }
+                if model.interfaceVisible && !loading { reload() }
             }
         }
     }
@@ -102,15 +115,9 @@ struct ActivityView: View {
                 Spacer()
                 TextField("Buscar arquivo", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
             }
-            HStack(spacing: 10) {
-                Picker("Pasta", selection: $folderID) {
-                    Text("Todas as pastas").tag(UUID?.none)
-                    ForEach(model.snapshot.folders) { Text($0.name).tag(UUID?.some($0.id)) }
-                }
-                .fixedSize()
-                Picker("Operação", selection: $kindFilter) { ForEach(KindFilter.allCases) { Text($0.rawValue).tag($0) } }.fixedSize()
-                Picker("Resultado", selection: $resultFilter) { ForEach(ResultFilter.allCases) { Text($0.rawValue).tag($0) } }.fixedSize()
-                Spacer()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { filters }
+                VStack(alignment: .leading, spacing: 8) { filters }
             }
         }
         .labelsHidden()
@@ -119,18 +126,32 @@ struct ActivityView: View {
         .padding(.vertical, 10)
     }
 
+    @ViewBuilder private var filters: some View {
+                Picker("Pasta", selection: $folderID) {
+                    Text("Todas as pastas").tag(UUID?.none)
+                    ForEach(model.snapshot.folders) { Text($0.name).tag(UUID?.some($0.id)) }
+                }
+                .fixedSize()
+                Picker("Operação", selection: $kindFilter) { ForEach(KindFilter.allCases) { Text($0.rawValue).tag($0) } }.fixedSize()
+                Picker("Resultado", selection: $resultFilter) { ForEach(ResultFilter.allCases) { Text($0.rawValue).tag($0) } }.fixedSize()
+    }
+
     private var list: some View {
         let groups = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.timestamp) }
         return List(selection: $selection) {
             ForEach(groups.keys.sorted(by: >), id: \.self) { day in
                 Section(Fmt.day(day)) {
-                    ForEach(groups[day]!) { e in ActivityRow(entry: e).tag(e.id) }
+                    ForEach(groups[day]!) { e in
+                        ActivityRow(entry: e).tag(e.id)
+                            .contextMenu { Button("Ver detalhes…") { selection = e.id; showDetail = true } }
+                            .onTapGesture(count: 2) { selection = e.id; showDetail = true }
+                    }
                 }
             }
         }
         .overlay {
             if entries.isEmpty && !loading {
-                ContentUnavailableView("Nenhuma atividade", systemImage: "clock", description: Text("As operações realizadas aparecerão aqui."))
+                ContentUnavailableView("Nenhuma atividade", systemImage: "clock", description: Text(query.isEmpty && kindFilter == .all && resultFilter == .all && folderID == nil ? "As cópias e alterações aparecerão aqui, organizadas por dia." : "Nenhum registro corresponde aos filtros. Experimente outro período ou busca."))
             }
         }
     }
@@ -178,12 +199,19 @@ struct ActivityView: View {
     }
 
     private func reload() {
+        #if DEBUG
+        if model.service == nil { entries = model.previewActivities; return }
+        #endif
         guard let store = model.service?.store else { return }
         let f = filter
+        let token = UUID()
+        requestID = token
         loading = true
         Task.detached(priority: .userInitiated) {
             let rows = store.activities(f)
             await MainActor.run {
+                guard requestID == token, filter == f else { return }
+                if selection != nil && !rows.contains(where: { $0.id == selection }) { selection = nil }
                 if rows != entries { entries = rows }
                 loading = false
             }
@@ -234,7 +262,7 @@ private struct ActivityRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 8)
     }
 
     private var symbol: String {
@@ -264,13 +292,14 @@ private struct ActivityRow: View {
     private var tint: Color {
         switch entry.result {
         case .failed: return .orange
-        case .interrupted: return .yellow
+        case .interrupted: return .secondary
         case .started: return .accentColor
         default:
             switch entry.kind {
             case .deleted, .dirDeleted: return .secondary
             case .issueResolved, .syncCompleted, .deviceConnected: return .green
-            case .deletionHeld, .waiting: return .orange
+            case .deletionHeld: return .orange
+            case .waiting: return .secondary
             default: return .accentColor
             }
         }

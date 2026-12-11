@@ -1,3 +1,4 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
@@ -27,6 +28,7 @@ struct MirrorApp: App {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) {
                 Button("Sincronizar agora") { model.syncNow() }
+                    .disabled(!Presentation.canSync(model.snapshot))
                     .keyboardShortcut("r", modifiers: [.command])
             }
         }
@@ -53,16 +55,24 @@ struct RootView: View {
                 ContentUnavailableView("Não foi possível iniciar", systemImage: "exclamationmark.triangle", description: Text(error))
             } else {
                 NavigationSplitView {
-                    List(AppSection.allCases, selection: $model.section) { section in
-                        Label(section.title, systemImage: section.symbol)
-                            .badge(badge(for: section))
-                            .tag(section)
+                    List(selection: $model.section) {
+                        Section("Espelhamento") {
+                            ForEach(AppSection.allCases.filter { $0 != .settings }) { section in
+                                Label(section.title, systemImage: section.symbol)
+                                    .badge(badge(for: section)).tag(section)
+                            }
+                        }
+                        Section {
+                            Label(AppSection.settings.title, systemImage: AppSection.settings.symbol).tag(AppSection.settings)
+                        }
                     }
+                    .listStyle(.sidebar)
                     .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
                     .safeAreaInset(edge: .bottom) { SidebarStatus().padding(12) }
                 } detail: {
                     switch model.section {
                     case .overview: OverviewView()
+                    case .devices: DevicesView()
                     case .folders: FoldersView()
                     case .activity: ActivityView()
                     case .settings: SettingsView()
@@ -96,13 +106,19 @@ struct RootView: View {
 private struct SidebarStatus: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            if let device = model.snapshot.device {
+                Label(device.volume?.name ?? device.name, systemImage: "externaldrive").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+            }
+            HStack(spacing: 8) {
             StatusSymbol(status: model.snapshot.overall, size: 14)
             Text(model.snapshot.title)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
+            }
+            Text("Mac → dispositivo · 100% offline").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 }

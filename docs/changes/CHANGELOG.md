@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 — 2026-12-10 (reformulação da interface)
+
+- Área Dispositivos própria: seleção, conexão, autorização de pastas, armazenamento e pasta padrão.
+- Visão geral centrada no estado do serviço, com progresso do arquivo atual, última passada e associações compactas.
+- Primeira abertura com ação direta para escolher o dispositivo, sem modal automático.
+- Pastas com relação Mac → destino, caminhos expansíveis e autorização na linha.
+- Histórico com detalhes sob demanda, filtros adaptáveis e descarte de consultas obsoletas.
+- Formulários de destino roláveis com confirmação fixa; consentimentos de segurança preservados.
+- Barra de armazenamento com geometria limitada à capacidade; valores continuam estimados pelo motor.
+- Removido pulso contínuo; preservadas frequência de snapshots, otimização de janela oculta e App Nap.
+- Regras puras de apresentação em módulo pequeno e testável. Nenhuma mudança no núcleo ou formato de configuração.
+- Build interrompe em erro de compilação, impedindo empacotamento de binário antigo.
+- Auditoria independente em AUDIT-6; evidências e limitações em INTERFACE-1.1.0.
+
 ## 1.0.6 — 2026-12-10 (autorização por dispositivo)
 
 Revisão da 1.0.5 antes da instalação. Princípio: cada dispositivo e cada diretório são gerenciados

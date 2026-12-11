@@ -1,3 +1,4 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
@@ -7,28 +8,69 @@ struct OverviewView: View {
     var body: some View {
         let snap = model.snapshot
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                StatusHeader(snapshot: snap)
-                DecisionsSection()
+            VStack(alignment: .leading, spacing: 22) {
+                if snap.overall == .notConfigured {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Image(systemName: "externaldrive.badge.plus").font(.system(size: 42, weight: .light)).foregroundStyle(Color.accentColor)
+                        Text("Espelhe suas pastas").font(.largeTitle.weight(.semibold))
+                        Text("Do Mac para o seu dispositivo externo. Seus originais continuam no Mac; as cópias ficam acessíveis pelo Finder.")
+                            .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 18) {
+                            Label("1. Dispositivo", systemImage: "externaldrive")
+                            Label("2. Pastas", systemImage: "folder")
+                            Label("3. Destinos", systemImage: "arrow.right")
+                        }.font(.callout).foregroundStyle(.secondary)
+                        Button("Escolher dispositivo…") { model.showDeviceSetup = true }
+                            .buttonStyle(.bordered).controlSize(.large)
+                        Text("Sem conta. Sem internet. Apenas seus arquivos.").font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 30)
+                } else {
+                    StatusHeader(snapshot: snap).padding(.top, 12)
+                }
+                if snap.device == nil || snap.folders.isEmpty || model.serviceUnresponsive || snap.startupWarning != nil
+                    || snap.device?.problem == .markerMissing || snap.folders.contains(where: { $0.heldDeletion != nil || $0.sourceReplaced || $0.destinationReplaced || $0.status == .awaitingAuthorization }) {
+                    DecisionsSection()
+                }
                 if let progress = snap.progress { ProgressCard(progress: progress) }
-                DeviceCard()
-                Card {
-                    Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 16) {
-                        GridRow {
-                            Metric(value: Fmt.count(snap.folders.count), label: "Pastas monitoradas", symbol: "folder")
-                            Metric(value: Fmt.count(snap.syncedFileCount), label: "Arquivos no espelho", symbol: "doc.on.doc")
+                if snap.device != nil {
+                    HStack(alignment: .top, spacing: 20) {
+                        Metric(value: Fmt.count(snap.folders.count), label: "Pastas", symbol: "folder")
+                        Metric(value: Fmt.relative(snap.lastSuccessfulSync), label: "Última passada", symbol: "clock")
+                            .help("Passada mais recente de uma pasta. O estado acima informa se todas estão sincronizadas.")
+                        Metric(value: Fmt.count(snap.pendingOperations), label: "Operações pendentes", symbol: "tray")
+                    }
+                    Divider()
+                    DeviceCard()
+                }
+                if !snap.folders.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("Suas pastas").font(.headline)
+                            Spacer()
+                            Button("Gerenciar pastas") { model.section = .folders }.buttonStyle(.link)
                         }
-                        GridRow {
-                            Metric(value: Fmt.relative(snap.lastSuccessfulSync), label: "Última sincronização", symbol: "clock")
-                            Metric(value: snap.pendingOperations == 0 ? "Nenhuma" : Fmt.count(snap.pendingOperations),
-                                   label: "Operações pendentes", symbol: "tray")
+                        ForEach(snap.folders.prefix(4)) { folder in
+                            HStack(spacing: 12) {
+                                Image(systemName: "folder").font(.title3).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(folder.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                    Text("Mac → " + Presentation.destinationLabel(folder, volumePath: snap.device?.volume?.path))
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: folder.status.symbol).foregroundStyle(folder.status.tint).help(folder.status.title)
+                            }.accessibilityElement(children: .combine).accessibilityValue(folder.status.title)
+                            if folder.id != snap.folders.prefix(4).last?.id { Divider() }
                         }
+                        if snap.folders.count > 4 { Text("Mais \(snap.folders.count - 4) pastas em Pastas").font(.caption).foregroundStyle(.secondary) }
+                        Text("\(Fmt.count(snap.syncedFileCount)) arquivos registrados no espelho")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if !model.activeIssues.isEmpty { IssuesCard(issues: model.activeIssues) }
             }
-            .padding(24)
-            .frame(maxWidth: 760)
+            .padding(28)
+            .frame(maxWidth: 820)
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Visão geral")
@@ -41,7 +83,7 @@ struct OverviewView: View {
                 .disabled(snap.device == nil)
                 Button { model.syncNow() } label: { Label("Sincronizar agora", systemImage: "arrow.triangle.2.circlepath") }
                     .help("Verificar todas as pastas agora")
-                    .disabled(snap.device == nil || snap.folders.isEmpty || snap.isPaused)
+                    .disabled(!Presentation.canSync(snap))
             }
         }
     }
@@ -62,7 +104,6 @@ private struct StatusHeader: View {
             }
             Spacer()
         }
-        .animation(.smooth, value: snapshot.overall)
         .padding(.bottom, 4)
         .accessibilityElement(children: .combine)
     }
@@ -76,14 +117,14 @@ private struct DecisionsSection: View {
     var body: some View {
         let snap = model.snapshot
         VStack(spacing: 12) {
-            if snap.device == nil {
+            if snap.device == nil && snap.overall != .notConfigured {
                 AttentionBanner(symbol: "externaldrive.badge.plus", title: "Escolha o dispositivo de destino",
                                 message: "Conecte um SSD, HD ou pen-drive e escolha-o para receber o espelho das suas pastas.", tint: .accentColor) {
-                    Button("Escolher dispositivo…") { model.showDeviceSetup = true }.buttonStyle(.borderedProminent)
+                    Button("Escolher dispositivo…") { model.showDeviceSetup = true }.buttonStyle(.bordered)
                 }
-            } else if snap.folders.isEmpty {
+            } else if snap.device != nil && snap.folders.isEmpty {
                 AttentionBanner(symbol: "folder.badge.plus", title: "Adicione pastas", message: "Escolha as pastas do Mac que serão espelhadas no dispositivo.", tint: .accentColor) {
-                    Button("Adicionar pastas…") { model.beginAddFolders() }.buttonStyle(.borderedProminent)
+                    Button("Adicionar pastas…") { model.beginAddFolders() }.buttonStyle(.bordered)
                 }
             }
             if model.serviceUnresponsive {
@@ -96,7 +137,7 @@ private struct DecisionsSection: View {
             if snap.device?.problem == .markerMissing {
                 AttentionBanner(title: "Pasta do espelho não encontrada",
                                 message: "O dispositivo foi reconhecido, mas a pasta \"Mirror\" não existe mais nele. Nada foi apagado no Mac. Deseja criá-la novamente e copiar tudo?") {
-                    Button("Criar novamente") { model.recreateMirror() }.buttonStyle(.borderedProminent)
+                    Button("Criar novamente") { model.recreateMirror() }.buttonStyle(.bordered)
                 }
             }
             ForEach(snap.folders.filter { $0.heldDeletion != nil }) { f in
@@ -160,6 +201,7 @@ private struct ProgressCard: View {
                 }
                 if let f = progress.currentItemFraction {
                     ProgressView(value: f)
+                    Text("Arquivo atual · \(Int(min(1, max(0, f)) * 100))% copiado").font(.caption).foregroundStyle(.secondary)
                 } else {
                     ProgressView().progressViewStyle(.linear)
                 }
@@ -181,10 +223,11 @@ private struct ProgressCard: View {
 }
 
 struct DeviceCard: View {
+    var showManagement = true
     @Environment(AppModel.self) private var model
     var body: some View {
         if let device = model.snapshot.device {
-            Card {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top) {
                     Image(systemName: device.isConnected ? "externaldrive.fill" : "externaldrive.badge.xmark")
                         .font(.title)
@@ -195,12 +238,17 @@ struct DeviceCard: View {
                         Text(subtitle(device)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(device.isConnected ? "Conectado" : "Desconectado")
+                    Text(Presentation.connectionLabel(model.snapshot))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(device.isConnected ? .green : .secondary)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background((device.isConnected ? Color.green : Color.secondary).opacity(0.12), in: Capsule())
                 }
+                HStack {
+                    Label("Selecionado para espelhamento", systemImage: "checkmark.shield")
+                    Spacer()
+                    if showManagement { Button("Dispositivos…") { model.section = .devices }.buttonStyle(.link) }
+                }.font(.caption).foregroundStyle(.secondary)
                 if let s = device.storage, device.isConnected {
                     StorageBar(storage: s)
                 } else if let v = device.volume, device.isConnected {
@@ -211,17 +259,14 @@ struct DeviceCard: View {
                         Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                if device.isConnected, let root = device.rootPath {
-                    Button { Finder.open(root) } label: { Label("Abrir espelho no Finder", systemImage: "folder") }
-                        .buttonStyle(.link)
-                }
+
             }
         }
     }
 
     private func subtitle(_ d: DeviceSnapshot) -> String {
         guard let v = d.volume else { return "Aguardando conexão" }
-        return [v.fileSystemDescription, v.isReadOnly ? "Somente leitura" : "Leitura e gravação"].joined(separator: " · ")
+        return [v.fileSystemDescription, Fmt.bytes(v.totalCapacity), v.isReadOnly ? "Somente leitura" : "Leitura e gravação"].joined(separator: " · ")
     }
 }
 

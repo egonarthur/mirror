@@ -1,3 +1,4 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
@@ -81,8 +82,6 @@ struct StatusSymbol: View {
             .font(.system(size: size, weight: .semibold))
             .foregroundStyle(status.tint)
             .symbolRenderingMode(.hierarchical)
-            .symbolEffect(.pulse, options: .repeating, isActive: status.isActive)
-            .contentTransition(.symbolEffect(.replace))
             .frame(width: size * 1.3)
     }
 }
@@ -136,48 +135,47 @@ struct CapacityBar: View {
 struct StorageBar: View {
     var storage: StorageSummary
 
-    private func fraction(_ v: Int64) -> CGFloat { storage.capacity > 0 ? CGFloat(max(0, v)) / CGFloat(storage.capacity) : 0 }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let fractions = Presentation.storageFractions(capacity: storage.capacity, managed: storage.managedEstimate, other: storage.otherEstimate)
+        VStack(alignment: .leading, spacing: 12) {
             GeometryReader { geo in
                 HStack(spacing: 0) {
-                    Rectangle().fill(Color.accentColor.gradient).frame(width: geo.size.width * fraction(storage.managedEstimate))
-                    Rectangle().fill(Color.secondary.opacity(0.45)).frame(width: geo.size.width * fraction(storage.otherEstimate))
-                    Rectangle().fill(.quaternary)
-                }
-                .clipShape(Capsule())
+                    Rectangle().fill(Color.accentColor).frame(width: geo.size.width * fractions.mirror)
+                    Rectangle().fill(Color.secondary.opacity(0.4)).frame(width: geo.size.width * fractions.other)
+                    Rectangle().fill(Color.secondary.opacity(0.1))
+                }.clipShape(RoundedRectangle(cornerRadius: 3))
+            }.frame(height: 10)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 22) { legends }
+                VStack(alignment: .leading, spacing: 8) { legends }
             }
-            .frame(height: 8)
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 3) {
-                GridRow {
-                    legend(.accentColor, "Usado pelo Mirror", "≈ \(Fmt.bytes(storage.managedEstimate))")
-                    legend(.secondary.opacity(0.45), "Outros arquivos", "≈ \(Fmt.bytes(storage.otherEstimate))")
-                    legend(Color.secondary.opacity(0.15), "Livre agora", "\(Fmt.bytes(storage.free)) de \(Fmt.bytes(storage.capacity))")
-                }
-                if storage.pendingEstimate > 0 {
-                    GridRow {
-                        legend(.clear, "Falta copiar", "≈ \(Fmt.bytes(storage.pendingEstimate))")
-                        legend(.clear, storage.freeAfterEstimate >= 0 ? "Livre após concluir" : "Espaço insuficiente",
-                               storage.freeAfterEstimate >= 0 ? "≈ \(Fmt.bytes(storage.freeAfterEstimate))" : "faltam ≈ \(Fmt.bytes(-storage.freeAfterEstimate))")
-                            .foregroundStyle(storage.freeAfterEstimate >= 0 ? Color.secondary : Color.orange)
-                        Color.clear.frame(height: 1)
-                    }
-                }
+            if storage.pendingEstimate > 0 {
+                Text("Falta copiar ≈ \(Fmt.bytes(storage.pendingEstimate)) · " + (storage.freeAfterEstimate >= 0
+                    ? "livre ao concluir ≈ \(Fmt.bytes(storage.freeAfterEstimate))"
+                    : "faltam ≈ \(Fmt.bytes(-storage.freeAfterEstimate)) de espaço"))
+                    .foregroundStyle(storage.freeAfterEstimate >= 0 ? Color.secondary : Color.orange)
             }
-            Text("Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes)). Valores com ≈ são estimados a partir das sincronizações, sem varreduras extras.")
+            Text("≈ Estimativas das sincronizações. Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes)).")
+                .foregroundStyle(.secondary)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .monospacedDigit()
+        .font(.caption).monospacedDigit()
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder private var legends: some View {
+        legend(.accentColor, "Mirror", "≈ \(Fmt.bytes(storage.managedEstimate))")
+        legend(.secondary.opacity(0.4), "Outros arquivos", "≈ \(Fmt.bytes(storage.otherEstimate))")
+        legend(.secondary.opacity(0.15), "Disponível", Fmt.bytes(storage.free))
+    }
+
     private func legend(_ color: Color, _ title: String, _ value: String) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(title + ": ").foregroundStyle(.secondary) + Text(value).foregroundStyle(.primary)
-        }
+        HStack(alignment: .top, spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).foregroundStyle(.secondary)
+                Text(value).foregroundStyle(.primary)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -195,8 +193,7 @@ struct Card<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator.opacity(0.5)))
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -243,21 +240,39 @@ struct AttentionBanner<Actions: View>: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.25)))
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(tint.opacity(0.25)))
     }
 }
 
 enum Finder {
     static func reveal(_ path: String) {
         let url = URL(fileURLWithPath: path)
-        if FileManager.default.fileExists(atPath: path) {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        } else {
-            NSSound.beep()
-        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
     static func open(_ path: String) {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
+}
+
+/// Short readable association. Full paths remain available in the folder disclosure.
+struct FolderRoute: View {
+    var folder: FolderSnapshot
+    var device: DeviceSnapshot?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label("\((folder.sourcePath as NSString).lastPathComponent) · Mac", systemImage: "laptopcomputer")
+                .foregroundStyle(.primary)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "arrow.turn.down.right").foregroundStyle(.tertiary)
+                Text(Presentation.destinationLabel(folder, volumePath: device?.volume?.path))
+                    .lineLimit(2).truncationMode(.middle)
+                if folder.destinationPath != nil {
+                    Text("· " + (device?.volume?.name ?? device?.name ?? "Dispositivo"))
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+            }.foregroundStyle(folder.destinationPath == nil ? Color.orange : Color.secondary)
+        }.font(.callout).accessibilityElement(children: .combine)
     }
 }

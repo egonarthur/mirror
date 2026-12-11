@@ -10,7 +10,7 @@ O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD
 
 ## 1. Instalar
 
-1. Dê dois cliques em **Mirror-1.0.4.dmg**. Abre uma janela com o **Mirror** e um atalho para
+1. Dê dois cliques em **Mirror-1.1.0.dmg**. Abre uma janela com o **Mirror** e um atalho para
    **Aplicativos**.
 2. Arraste o **Mirror** para **Aplicativos**.
 3. Ejete a imagem de instalação: no Finder, botão ⏏ ao lado de **Mirror** na barra lateral.
@@ -32,8 +32,8 @@ clique em **Abrir Mesmo Assim**.
 ## 3. Escolher o dispositivo externo
 
 1. Conecte o SSD ou HD.
-2. Na janela **Escolha o dispositivo de destino**, selecione-o e clique em **Usar este dispositivo**.
-   Depois, isso fica em **Ajustes › Dispositivo de destino**.
+2. Clique em **Escolher dispositivo…** na Visão geral ou em **Dispositivos**.
+3. Selecione o dispositivo e confirme **Usar este dispositivo**.
 
 O Mirror cria no dispositivo uma pasta chamada **Mirror**, onde guarda a identificação do dispositivo
 e, por padrão, as cópias. Ele só altera as pastas que você autorizar, exatamente onde você escolher.
@@ -62,6 +62,8 @@ O caminho final de cada cópia, o tamanho estimado e o espaço livre aparecem an
 A primeira cópia começa sozinha; o tempo depende do volume de dados. Depois disso, só as alterações são
 copiadas, em poucos segundos.
 
+Em **Pastas**, cada associação mostra a origem no Mac e o destino no dispositivo. Expanda **Caminhos completos** para consultar ou copiar os caminhos. Os botões permitem pausar, retomar ou autorizar; o menu **⋯** mantém as demais ações.
+
 **Mudar o destino depois:** menu da pasta (**⋯**) › **Alterar destino…**.
 
 - A tela mostra o caminho atual e o novo, e o espaço necessário.
@@ -69,10 +71,10 @@ copiadas, em poucos segundos.
   precisar mais dela.
 - Em SSD formatado em APFS, a cópia atual pode ser reaproveitada sem copiar tudo de novo.
 
-**Pasta padrão:** em **Ajustes › Dispositivo de destino**, escolha onde as novas cópias são criadas.
+**Pasta padrão:** em **Dispositivos › Destino para novas pastas**, escolha onde as novas cópias são criadas.
 
 **Trocar de dispositivo:** conectar um SSD, HD ou pen-drive não faz o Mirror usá-lo. Só o dispositivo
-escolhido em **Ajustes › Trocar dispositivo…** é usado. Mesmo depois de escolhido, nenhuma pasta é
+escolhido em **Dispositivos › Escolher dispositivo…** é usado. Mesmo depois de escolhido, nenhuma pasta é
 copiada para ele automaticamente: cada uma aparece como **Aguardando autorização** até você clicar em
 **Autorizar…** e escolher onde a cópia fica. Ao voltar para um dispositivo usado antes, as pastas
 autorizadas nele retomam os mesmos lugares.
@@ -196,7 +198,7 @@ próprio sistema de arquivos do dispositivo, principalmente em exFAT ou FAT. Nen
 impedir isso por completo. Se o macOS disser que o disco precisa de reparo, use **Utilitário de Disco ›
 Primeiros Socorros**. Depois, o Mirror recopia o que estiver diferente.
 
-## 12. Consultar os logs
+## 12. Consultar o histórico e os detalhes
 
 - **Histórico** (o que foi copiado, atualizado, apagado, ejetado, reconectado): **Atividade**, com
   filtros por período, pasta, operação e resultado. Para exportar: **Exportar › Exportar histórico
@@ -237,3 +239,14 @@ Eles abrem pelo Finder em qualquer computador, sem o aplicativo. Apague essa pas
 
 Se reinstalar o Mirror, escolher o mesmo dispositivo e adicionar de novo as mesmas pastas, ele oferece
 **Reutilizar cópia**, sem copiar tudo outra vez.
+
+
+## Interface da versão 1.1.0
+
+- **Visão geral:** o título vem do estado real do serviço. “Última passada” indica a passada mais recente de uma pasta, e não garante que todas estejam atualizadas. O percentual é do arquivo atual.
+- **Dispositivos:** separa conexão, seleção e autorização por pasta; um dispositivo apenas conectado não recebe cópias. A pasta padrão e o identificador ficam nesta área.
+- **Pastas:** origem → destino, caminhos completos expansíveis e autorização acessível na própria linha.
+- **Atividade:** registros por dia, busca e filtros. Selecione um registro e use **Ver detalhes…** (ou dê dois cliques) para consultar caminhos e informações técnicas. A exportação continua no menu da barra de ferramentas.
+- **Ajustes:** preferências gerais, integridade, proteção de exclusões e retenção do histórico.
+
+A barra de armazenamento usa estimativas já fornecidas pelas sincronizações. Ao desconectar o dispositivo, ela deixa de exibir valores como se fossem atuais. Nenhuma varredura extra é feita para alimentar a interface.

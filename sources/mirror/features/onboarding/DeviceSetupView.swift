@@ -15,7 +15,7 @@ struct DeviceSetupView: View {
                 Image(systemName: "externaldrive.badge.plus").font(.largeTitle).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Escolha o dispositivo de destino").font(.title2.weight(.semibold))
-                    Text("Suas pastas serão espelhadas dentro de uma pasta \"Mirror\" neste dispositivo. Nada mais nele será alterado.")
+                    Text("Escolha onde guardar as cópias. Depois, autorize as pastas e seus destinos.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -54,7 +54,7 @@ struct DeviceSetupView: View {
     }
 
     private var confirmMessage: String {
-        var s = "O Mirror criará a pasta \"Mirror\" em \(pending?.name ?? "") e copiará nela as pastas escolhidas. Nenhum outro arquivo do dispositivo será alterado, e o dispositivo não será formatado."
+        var s = "O Mirror criará uma pasta de controle em \(pending?.name ?? ""). Você define o destino de cada pasta antes de autorizar o espelhamento. Nenhum outro arquivo do dispositivo será alterado, e o dispositivo não será formatado."
         if model.snapshot.device != nil, let p = pending, !isCurrent(p) {
             s += "\n\nO dispositivo atual deixará de ser usado; os arquivos que já estão nele serão mantidos."
         }
@@ -82,8 +82,8 @@ private struct VolumeRow: View {
                 .font(.title).foregroundStyle(Color.accentColor.gradient).frame(width: 34)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(volume.name).font(.headline)
-                    if isCurrent { Text("Atual").font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(.green.opacity(0.15), in: Capsule()) }
+                    Text(volume.name).font(.headline).lineLimit(2).truncationMode(.middle)
+                    if isCurrent { Text("Selecionado").font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(.green.opacity(0.15), in: Capsule()) }
                     if volume.isReadOnly { Text("Somente leitura").font(.caption).foregroundStyle(.orange) }
                 }
                 Text("\(volume.fileSystemDescription) · \(Fmt.bytes(volume.totalCapacity))").font(.caption).foregroundStyle(.secondary)
@@ -94,7 +94,7 @@ private struct VolumeRow: View {
                 }
             }
             Button(isCurrent ? "Em uso" : "Escolher", action: choose)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .disabled(volume.isReadOnly || isCurrent)
         }
         .padding(14)

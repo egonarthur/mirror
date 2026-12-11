@@ -91,3 +91,12 @@ imagem criada por `hdiutil create -size 2g -fs APFS -volname Teste teste.dmg`.
 | M9 | Longa duração | Deixe rodando ≥ 7 dias com uso normal | RSS estável (ver PERFORMANCE.md), banco dentro da retenção, sem travamentos |
 
 Estado de execução desses procedimentos: ver [../reports/VALIDATION.md](../reports/VALIDATION.md).
+
+
+## Interface 1.1.0
+
+`tests/mirror-presentation-tests` verifica comandos condicionados à conexão/pausa/autorização, rótulos de conexão, caminhos curtos com limite de componente, proporções de armazenamento e preservação dos títulos reais de estados incompletos. As 128 declarações de teste anteriores permanecem intactas; o total é 133, incluindo cinco novas declarações de apresentação.
+
+Para renderizar com isolamento: `swift build`, seguido de `.build/debug/Mirror --render-screens <diretorio>`, e novamente com `dark`. O renderizador sai antes da criação do modelo de produção; usa snapshots fixos, preferências temporárias e nenhuma instância do serviço. Só captura suas próprias janelas, posicionadas fora da tela, sem ativar o aplicativo. `--render-benchmark` limita a quatro telas. As capturas não substituem testes de interação, permissões TCC ou hardware.
+
+Evidências e limitações: [INTERFACE-1.1.0](../reports/INTERFACE-1.1.0.md).

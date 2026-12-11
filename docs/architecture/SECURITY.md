@@ -7,8 +7,9 @@ espelho > disponibilidade > velocidade**.
 
 - A origem só é aberta com `O_RDONLY`, listada e lida com `lstat`. Nenhuma chamada de escrita,
   `chmod`, `rename`, `unlink` ou `setxattr` recebe um caminho de origem.
-- Garantia estrutural: o `Executor` só aceita caminhos **relativos** resolvidos contra a raiz gerenciada
-  do destino. Não existe API interna que escreva em caminho absoluto arbitrário.
+- As operações de `DestinationOps` recebem caminhos do destino e os validam com `DestinationGuard`
+  contra o contexto da associação (`managedPath`) e a área interna autorizada. A API usa caminhos
+  absolutos; a proteção vem dessas guardas, e não de uma restrição de tipos a caminhos relativos.
 - Testes verificam por hash e `stat` que a origem fica idêntica após todos os cenários.
 
 ## 2. Destino confinado

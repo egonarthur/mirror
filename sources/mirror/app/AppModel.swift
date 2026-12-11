@@ -3,11 +3,12 @@ import MirrorCore
 import ServiceManagement
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case overview, folders, activity, settings
+    case overview, devices, folders, activity, settings
     var id: String { rawValue }
     var title: String {
         switch self {
         case .overview: return "Visão geral"
+        case .devices: return "Dispositivos"
         case .folders: return "Pastas"
         case .activity: return "Atividade"
         case .settings: return "Ajustes"
@@ -15,7 +16,8 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .overview: return "gauge.with.dots.needle.33percent"
+        case .overview: return "arrow.triangle.2.circlepath.circle"
+        case .devices: return "externaldrive"
         case .folders: return "folder"
         case .activity: return "clock.arrow.circlepath"
         case .settings: return "gearshape"
@@ -83,6 +85,7 @@ final class AppModel {
     }
 
     #if DEBUG
+    var previewActivities: [ActivityEntry] = []
     /// Debug-only: a model that displays a fixed snapshot, used by `--render-screens`.
     init(fixedSnapshot: StatusSnapshot) {
         service = nil
@@ -144,7 +147,7 @@ final class AppModel {
         serviceUnresponsive = false
         deferredSnapshot = nil
         snapshot = snap
-        if first, snap.device == nil { showDeviceSetup = true }
+        // First use stays in the overview; the user chooses when to open setup.
     }
 
     // MARK: Commands

@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var retention = 90
     @State private var weeklyAudit = true
     @State private var policy = MassDeletionPolicy.default
-    @State private var confirmForget = false
     @State private var loaded = false
 
     var body: some View {
@@ -81,39 +80,6 @@ struct SettingsView: View {
                 .onChange(of: retention) { _, v in model.preferences.activityRetentionDays = v }
             }
 
-            Section("Dispositivo de destino") {
-                if let d = model.snapshot.device {
-                    LabeledContent("Dispositivo", value: d.volume?.name ?? d.name)
-                    if let v = d.volume { LabeledContent("Formato", value: v.fileSystemDescription) }
-                    if let uuid = d.volume?.uuid { LabeledContent("Identificador", value: uuid).font(.caption.monospaced()) }
-                }
-                if let d = model.snapshot.device {
-                    LabeledContent("Pasta padrão para novas cópias") {
-                        HStack {
-                            Text(defaultFolderLabel(d)).foregroundStyle(.secondary)
-                            Button("Alterar…") {
-                                guard let vol = d.volume?.path else { return }
-                                DeviceFolderPicker.pick(volumePath: vol, message: "Escolha ou crie a pasta onde as novas cópias serão criadas.") { rel in
-                                    if let rel { model.setDefaultFolder(rel) } else { NSSound.beep() }
-                                }
-                            }
-                            .disabled(!d.isConnected)
-                            if d.defaultFolder != d.rootName {
-                                Button("Usar \(d.rootName)") { model.setDefaultFolder(nil) }
-                            }
-                        }
-                    }
-                    Text("Cada pasta pode ter seu próprio destino (menu da pasta › Alterar destino…). O Mirror só altera as pastas espelhadas; o restante do dispositivo nunca é tocado.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                HStack {
-                    Button("Trocar dispositivo…") { model.showDeviceSetup = true }
-                    if model.snapshot.device != nil {
-                        Button("Deixar de usar este dispositivo…", role: .destructive) { confirmForget = true }
-                    }
-                }
-            }
-
             Section("Sobre") {
                 LabeledContent("Versão", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "desenvolvimento")
                 Text("O Mirror funciona 100% offline. Não usa internet, contas, servidores nem coleta dados. Os arquivos no dispositivo ficam em pastas comuns, acessíveis pelo Finder mesmo sem o aplicativo.")
@@ -122,11 +88,6 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Ajustes")
-        .confirmationDialog("Deixar de usar este dispositivo?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Deixar de usar", role: .destructive) { model.forgetDestination() }
-        } message: {
-            Text("O espelhamento para. Os arquivos que já estão no dispositivo serão mantidos.")
-        }
         .onAppear {
             let p = model.preferences
             notifications = p.notificationsEnabled
@@ -138,11 +99,6 @@ struct SettingsView: View {
             policy = model.service?.massDeletionPolicy() ?? .default
             DispatchQueue.main.async { loaded = true }
         }
-    }
-
-    private func defaultFolderLabel(_ d: DeviceSnapshot) -> String {
-        if d.defaultFolder == d.rootName { return "\(d.rootName) (recomendado)" }
-        return d.defaultFolder.isEmpty ? "Raiz do dispositivo" : d.defaultFolder
     }
 
     private func intervalLabel(_ m: Int) -> String {

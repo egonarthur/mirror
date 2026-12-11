@@ -32,7 +32,7 @@ struct FoldersView: View {
                     Text("Adicione as pastas do Mac que devem ser espelhadas no dispositivo externo.")
                 } actions: {
                     Button("Adicionar pastas…") { model.beginAddFolders() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .disabled(model.snapshot.device == nil)
                 }
             } else {
@@ -73,6 +73,7 @@ private struct FolderRow: View {
     var onExclusions: () -> Void
     var onRemove: () -> Void
     @State private var expanded = false
+    @State private var showPaths = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -83,14 +84,19 @@ private struct FolderRow: View {
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text(folder.name).font(.headline)
+                        Text(folder.name).font(.headline).lineLimit(1).truncationMode(.middle)
                         FolderStatusBadge(status: folder.status)
                     }
-                    pathLine("laptopcomputer", Fmt.path(folder.sourcePath))
-                    if let dst = folder.destinationPath { pathLine("externaldrive", dst) }
+                    FolderRoute(folder: folder, device: model.snapshot.device)
+                    DisclosureGroup("Caminhos completos", isExpanded: $showPaths) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            pathLine("laptopcomputer", Fmt.path(folder.sourcePath))
+                            if let dst = folder.destinationPath { pathLine("externaldrive", dst) }
+                        }.padding(.vertical, 4)
+                    }.font(.caption).foregroundStyle(.secondary)
                     Text(summary).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     if let detail = folder.statusDetail, folder.status != .synced {
-                        Text(detail).font(.caption).foregroundStyle(folder.status.tint)
+                        Text(folder.status == .attention && folder.issueCount > 0 ? "\(folder.issueCount) \(folder.issueCount == 1 ? "item precisa" : "itens precisam") de atenção." : detail).font(.caption).foregroundStyle(folder.status.tint)
                     }
                 }
                 Spacer()
@@ -124,7 +130,7 @@ private struct FolderRow: View {
                 .padding(.leading, 42)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 16)
         .contextMenu { menuItems }
     }
 
@@ -139,7 +145,7 @@ private struct FolderRow: View {
 
     private var summary: String {
         var parts = ["\(Fmt.count(folder.fileCount)) arquivos", Fmt.bytes(folder.totalBytes)]
-        if let d = folder.lastSuccess { parts.append("sincronizada \(Fmt.relative(d).lowercased())") }
+        if let d = folder.lastSuccess { parts.append("última passada \(Fmt.relative(d).lowercased())") }
         return parts.joined(separator: " · ")
     }
 
@@ -152,9 +158,13 @@ private struct FolderRow: View {
 
     private var actions: some View {
         HStack(spacing: 4) {
+            if folder.status == .awaitingAuthorization {
+                Button("Autorizar…") { model.changingDestination = folder }
+                    .disabled(model.snapshot.device?.isConnected != true)
+            }
             Button { model.syncNow(folder.id) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
                 .help("Sincronizar esta pasta agora")
-                .disabled(folder.isPaused || folder.status == .awaitingAuthorization || model.snapshot.device?.isConnected != true)
+                .disabled(folder.isPaused || model.snapshot.isPaused || folder.status == .awaitingAuthorization || model.snapshot.device?.isConnected != true)
             Button { model.setFolderPaused(folder.id, !folder.isPaused) } label: { Image(systemName: folder.isPaused ? "play.fill" : "pause.fill") }
                 .help(folder.isPaused ? "Retomar o monitoramento" : "Pausar o monitoramento")
             Menu {
@@ -170,13 +180,14 @@ private struct FolderRow: View {
     @ViewBuilder private var menuItems: some View {
         Button("Abrir pasta original no Finder") { Finder.open(folder.sourcePath) }
         Button("Abrir pasta espelhada no Finder") { if let d = folder.destinationPath { Finder.open(d) } }
-            .disabled(model.snapshot.device?.isConnected != true)
+            .disabled(model.snapshot.device?.isConnected != true || folder.destinationPath == nil)
         Divider()
         Button("Sincronizar agora") { model.syncNow(folder.id) }
+            .disabled(folder.isPaused || model.snapshot.isPaused || folder.status == .awaitingAuthorization || model.snapshot.device?.isConnected != true)
         Button(folder.isPaused ? "Retomar monitoramento" : "Pausar monitoramento") { model.setFolderPaused(folder.id, !folder.isPaused) }
         Button("Itens ignorados…") { onExclusions() }
         Button(folder.status == .awaitingAuthorization ? "Autorizar neste dispositivo…" : "Alterar destino…") { model.changingDestination = folder }
-            .disabled(model.snapshot.device?.isConnected != true)
+            .disabled(model.snapshot.device?.isConnected != true || folder.destinationPath == nil)
         Divider()
         Button("Remover do monitoramento…", role: .destructive) { onRemove() }
     }
@@ -231,7 +242,7 @@ private struct ExclusionsEditor: View {
                 Spacer()
                 Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Salvar") { model.setExclusions(folder.id, patterns); dismiss() }
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction).buttonStyle(.bordered)
             }
         }
         .padding(20)

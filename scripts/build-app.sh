@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 INSTALL=0
-VERSION="1.0.6"
+VERSION="1.1.0"
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
@@ -22,7 +22,7 @@ OUT=build
 APP="$OUT/Mirror.app"
 
 echo "› Compilando (release, arm64)…"
-swift build -c release --arch arm64 2>&1 | grep -E "error|warning: |Compiling|Build complete" || true
+swift build -c release --arch arm64
 BIN=$(swift build -c release --arch arm64 --show-bin-path)/Mirror
 [[ -x "$BIN" ]] || { echo "Falha na compilação"; exit 1; }
 

@@ -13,7 +13,7 @@ algo realmente precisa de uma decisão sua.
 - Replica criações, alterações, exclusões, renomeações e movimentações (Mac → dispositivo, nunca o contrário).
 - Os arquivos no dispositivo são arquivos comuns, abertos pelo Finder com ou sem o app instalado.
 - Nunca escreve, move ou apaga nada no Mac.
-- Nunca toca em nada fora da pasta `Mirror` do dispositivo.
+- Só gerencia as pastas autorizadas e a área de controle `Mirror/.mirror`, inclusive com destinos personalizados.
 - Retém exclusões em massa fora do comum até você confirmar.
 - Nunca interpreta indisponibilidade como exclusão: pasta inacessível, permissão negada, arquivo não
   baixado da nuvem, dispositivo ejetado, desconectado ou sem resposta.
@@ -34,6 +34,12 @@ scripts/build-app.sh               # → build/Mirror.app
 scripts/make-dmg.sh                # → dist/Mirror-<versão>.dmg, verificado
 ```
 Detalhes, assinatura estável e desinstalação: [docs/development/BUILD.md](docs/development/BUILD.md).
+
+## Interface 1.1.0
+
+Sidebar nativa com Visão geral, Dispositivos, Pastas, Atividade e Ajustes. Conexão e autorização são apresentadas separadamente; origem e destino ficam legíveis sem caminhos longos.
+
+Auditoria: [AUDIT-6](docs/reports/AUDIT-6.md). Validação e capturas: [INTERFACE-1.1.0](docs/reports/INTERFACE-1.1.0.md).
 
 ## Desenvolvimento
 

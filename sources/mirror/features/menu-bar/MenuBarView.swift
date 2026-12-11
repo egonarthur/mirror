@@ -1,3 +1,4 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
@@ -28,9 +29,9 @@ struct MenuBarView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 info("externaldrive", deviceLine(snap))
-                info("clock", "Última sincronização: \(Fmt.relative(snap.lastSuccessfulSync).lowercased())")
-                if snap.pendingOperations > 0 { info("tray", "\(snap.pendingOperations) operação(ões) pendente(s)") }
-                if !model.activeIssues.isEmpty { info("exclamationmark.triangle", "\(model.activeIssues.count) item(ns) precisam de atenção", tint: .orange) }
+                info("clock", "Última passada: \(Fmt.relative(snap.lastSuccessfulSync).lowercased())")
+                if snap.pendingOperations > 0 { info("tray", "\(snap.pendingOperations) \(snap.pendingOperations == 1 ? "operação pendente" : "operações pendentes")") }
+                if !model.activeIssues.isEmpty { info("exclamationmark.triangle", "\(model.activeIssues.count) \(model.activeIssues.count == 1 ? "item precisa" : "itens precisam") de atenção", tint: .orange) }
             }
 
             Divider()
@@ -42,7 +43,7 @@ struct MenuBarView: View {
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 MenuButton(title: "Sincronizar agora", symbol: "arrow.triangle.2.circlepath") { model.syncNow() }
-                    .disabled(snap.device?.isConnected != true || snap.isPaused || snap.folders.isEmpty)
+                    .disabled(!Presentation.canSync(snap))
                 MenuButton(title: snap.isPaused ? "Retomar sincronização" : "Pausar sincronização",
                            symbol: snap.isPaused ? "play" : "pause") { model.togglePause() }
                     .disabled(snap.device == nil)
@@ -61,7 +62,7 @@ struct MenuBarView: View {
     private func deviceLine(_ snap: StatusSnapshot) -> String {
         guard let d = snap.device else { return "Nenhum dispositivo escolhido" }
         let name = d.volume?.name ?? d.name
-        guard d.isConnected, let v = d.volume else { return "\(name) — desconectado" }
+        guard d.isConnected, let v = d.volume else { return "\(name) · \(Presentation.connectionLabel(snap))" }
         return "\(name) — \(Fmt.bytes(v.availableCapacity)) livres"
     }
 

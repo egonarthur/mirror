@@ -26,8 +26,10 @@ sources/mirror-core/                 núcleo, sem interface (testável isoladame
 sources/mirror/                     app SwiftUI
   app/           MirrorApp (cenas), AppModel (ponte @Observable), AppDelegate (ciclo de vida,
                  notificações, login), ScreenRenderer (apenas DEBUG)
-  features/      overview, folders, activity, settings, menu-bar, onboarding
+  features/      overview, devices, folders, activity, settings, menu-bar, onboarding
   components/    StatusSymbol, CapacityBar, Card, Metric, AttentionBanner, formatação
+sources/mirror-presentation/         regras puras de apresentação, sem E/S e sem estado operacional
+tests/mirror-presentation-tests/     projeções de conexão, autorização, caminhos e armazenamento
 tests/mirror-core-tests/
 scripts/         build-app.sh, make-dmg.sh, test.sh, make-icon.swift
 ```
@@ -38,8 +40,8 @@ scripts/         build-app.sh, make-dmg.sh, test.sh, make-icon.swift
 - Estado mutável do serviço: somente na fila `control` (`dispatchPrecondition` onde importa).
 - E/S de sincronização: somente na fila `worker`, um job por vez.
 - Toda escrita no destino passa por `DestinationOps`, que passa por `DestinationGuard`.
-- Erros nunca são engolidos: viram pendência (`IssueStore`) e/ou log técnico.
-- Swift 6 com concorrência estrita; o projeto compila sem nenhum aviso.
+- Erros nunca são engolidos: viram pendência (`MirrorStore`) e/ou log técnico.
+- Swift 6 com concorrência estrita. Release compila sem avisos. O renderizador exclusivo de DEBUG usa captura de sua própria janela via `CGWindowListCreateImage`, API depreciada no macOS 14; o compilador avisa nessa configuração. Essa ferramenta não integra o app distribuído.
 
 ## Ferramentas de depuração
 - `MIRROR_TRACE=1` (build debug): ecoa o log técnico no stderr.

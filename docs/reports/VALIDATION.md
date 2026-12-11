@@ -1,5 +1,14 @@
 # Relatório de validação
 
+## Versão 1.1.0 — interface (2026-12-10)
+
+- Suíte completa: 133 testes declarados, 129 aprovados, 4 opcionais pulados e 0 falhas na execução final.
+- Uma falha intermitente de classificação de ejeção ocorreu na primeira execução; reteste isolado e segunda suíte completa passaram. A causa não foi isolada.
+- 118 capturas finais em claro/escuro, diferentes dimensões e estados, somente com dados fictícios e sem serviço real.
+- Núcleo e testes anteriores inalterados. Release arm64, assinatura ad-hoc e DMG verificados; não instalado.
+- Não homologado em hardware físico. Não houve automação de cliques ponta a ponta nem medição prolongada de segundo plano.
+- Relatório, decisões, medições e evidências: [INTERFACE-1.1.0](INTERFACE-1.1.0.md). Auditoria: [AUDIT-6](AUDIT-6.md).
+
 ## Versão 1.0.6 — autorização por dispositivo (2026-12-10)
 
 ### Executado de fato

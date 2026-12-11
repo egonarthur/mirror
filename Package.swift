@@ -17,12 +17,14 @@ let package = Package(
             path: "sources/mirror-core",
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
+        .target(name: "MirrorPresentation", dependencies: ["MirrorCore"], path: "sources/mirror-presentation"),
         .executableTarget(
             name: "Mirror",
-            dependencies: ["MirrorCore"],
+            dependencies: ["MirrorCore", "MirrorPresentation"],
             path: "sources/mirror",
             exclude: ["resources/Info.plist"]
         ),
+        .testTarget(name: "MirrorPresentationTests", dependencies: ["MirrorPresentation", "MirrorCore"], path: "tests/mirror-presentation-tests"),
         .testTarget(
             name: "MirrorCoreTests",
             dependencies: ["MirrorCore"],

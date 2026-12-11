@@ -82,11 +82,11 @@ struct PlanRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text((plan.sourcePath as NSString).lastPathComponent).font(.callout.weight(.medium))
+            Label("\((plan.sourcePath as NSString).lastPathComponent) · Mac", systemImage: "laptopcomputer").font(.callout.weight(.medium)).lineLimit(2)
             if !plan.displayPath.isEmpty {
-                Label(plan.displayPath, systemImage: "externaldrive")
+                Label("→ " + plan.relativePath, systemImage: "externaldrive")
                     .font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    .lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(plan.displayPath)
             }
             Text(stateText).font(.caption).foregroundStyle(stateColor)
         }
@@ -183,7 +183,9 @@ struct AddFoldersSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
             Text(request.paths.count == 1 ? "Onde espelhar esta pasta?" : "Onde espelhar estas \(request.paths.count) pastas?")
                 .font(.title3.weight(.semibold))
 
@@ -217,6 +219,9 @@ struct AddFoldersSheet: View {
 
             SpaceLine(estimate: estimate, free: device?.volume?.availableCapacity)
 
+            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider()
             HStack {
                 Spacer()
                 Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -226,10 +231,9 @@ struct AddFoldersSheet: View {
                 }
                 .keyboardShortcut(plans.adoptsOccupiedFolder ? KeyboardShortcut("g", modifiers: .command) : .defaultAction)
                 .disabled(!canConfirm)
-            }
+            }.padding(16)
         }
-        .padding(24)
-        .frame(width: 520)
+        .frame(width: 520, height: 640)
         .onAppear {
             if let p = preview {
                 option = p.option; direct = p.direct; plans = p.plans; estimate = p.estimate; accepted = p.accepted; planning = false
@@ -309,7 +313,9 @@ struct ChangeDestinationSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
             Text(authorizing ? "Autorizar \(folder.name) em \(device?.volume?.name ?? "este dispositivo")" : "Alterar o destino de \(folder.name)")
                 .font(.title3.weight(.semibold))
             if authorizing {
@@ -349,6 +355,9 @@ struct ChangeDestinationSheet: View {
                           free: p.freeBytes, reusing: p.canReuseCopy && reuse)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider()
             HStack {
                 Spacer()
                 Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -359,10 +368,9 @@ struct ChangeDestinationSheet: View {
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canConfirm)
-            }
+            }.padding(16)
         }
-        .padding(24)
-        .frame(width: 540)
+        .frame(width: 540, height: 600)
         .onAppear {
             if let p = preview {
                 option = p.option; direct = p.direct; plan = p.change; accepted = p.accepted; planning = false

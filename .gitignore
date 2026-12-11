@@ -38,3 +38,8 @@ mirror-state*
 *.provisionprofile
 *.keychain
 *.keychain-db
+
+# Test evidence and screenshots stay outside the repository
+docs/reports/interface-*/
+*.png
+*.jpg
