@@ -82,3 +82,47 @@ struct PresentationTests {
         }
     }
 }
+
+@Suite("Configuração começa pela origem")
+struct SourceFirstPresentationTests {
+    @Test("Sem origem, a orientação é adicionar fonte; desconexão real continua visível após configurar")
+    func sourceBeforeConnection() {
+        var snap = StatusSnapshot.empty
+        snap.overall = .notConfigured
+        #expect(Presentation.setupStep(snap) == .source)
+        #expect(Presentation.statusTitle(snap) == "Adicione uma pasta de origem")
+        #expect(Presentation.menuBarSymbol(snap) == "folder.badge.plus")
+        snap.device = DeviceSnapshot(name: "Teste", isConnected: false, volume: nil, problem: nil, rootPath: nil)
+        snap.overall = .waitingDevice
+        #expect(Presentation.setupStep(snap) == .source)
+        #expect(!Presentation.statusMessage(snap).contains("desconectado"))
+        #expect(snap.overall == .waitingDevice, "presentation does not change the engine state")
+        snap.folders = [PresentationTests().folder(status: .waitingDevice)]
+        #expect(Presentation.setupStep(snap) == nil)
+        #expect(Presentation.statusTitle(snap) == "Dispositivo desconectado")
+        snap.deviceEjected = true
+        #expect(Presentation.statusTitle(snap) == "Dispositivo ejetado")
+        snap.device = nil; snap.deviceEjected = false; snap.overall = .notConfigured
+        #expect(Presentation.setupStep(snap) == .destination)
+        #expect(Presentation.statusTitle(snap) == "Escolha o destino do espelho")
+        #expect(!Presentation.canSync(snap))
+    }
+
+    @Test("Orientação inicial nunca encobre falha, identidade incerta ou trabalho em andamento")
+    func operationalWarnings() {
+        var snap = StatusSnapshot.empty
+        for state in [OverallStatus.attention, .critical] {
+            snap.overall = state; snap.message = "Problema real do serviço"
+            #expect(Presentation.setupStep(snap) == nil)
+            #expect(Presentation.statusTitle(snap) == snap.title)
+            #expect(Presentation.statusMessage(snap) == snap.message)
+        }
+        snap.overall = .waitingDevice
+        snap.device = DeviceSnapshot(name: "Teste", isConnected: false, volume: nil, problem: .identityUncertain, rootPath: nil)
+        #expect(Presentation.setupStep(snap) == nil)
+        snap.device = nil; snap.overall = .initialCopy
+        snap.progress = ProgressSnapshot(folderName: "Teste", phase: .copying, currentItem: "Arquivo", currentItemFraction: 0.5, itemsDone: 0, bytesDone: 0)
+        #expect(Presentation.setupStep(snap) == nil)
+        #expect(Presentation.statusTitle(snap) == OverallStatus.initialCopy.title)
+    }
+}

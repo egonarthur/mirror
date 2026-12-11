@@ -34,7 +34,14 @@ enum ScreenRenderer {
             model.previewActivities = name == "activity-empty" ? [] : previewActivities(snapshot: snap)
             render(RootView().environment(model).frame(width: 760, height: 520), size: NSSize(width: 760, height: 520), to: "\(dir)/\(name)-compact\(suffix).png")
         }
-        if requestedSample != nil { exit(0) }
+        if let requestedSample {
+            if ["first-use", "source-added", "initial-disconnected"].contains(requestedSample),
+               let sample = samples().first(where: { $0.0 == requestedSample }) {
+                render(MenuBarView().environment(AppModel(fixedSnapshot: sample.1)), size: NSSize(width: 300, height: 420),
+                       to: "\(dir)/menubar-\(requestedSample)\(suffix).png")
+            }
+            exit(0)
+        }
         let model = AppModel(fixedSnapshot: samples().first { $0.0 == "overview-syncing" }!.1)
         render(MenuBarView().environment(model), size: NSSize(width: 300, height: 360), to: "\(dir)/menubar\(suffix).png")
         let setup = AppModel(fixedSnapshot: samples().first { $0.0 == "multiple-devices" }!.1)
@@ -197,6 +204,16 @@ enum ScreenRenderer {
         waiting.folders = waiting.folders.map { var f = $0; f.status = .waitingDevice; return f }
         var empty = StatusSnapshot.empty
         empty.overall = .notConfigured; empty.message = "Escolha um dispositivo externo para começar."
+        var sourceAdded = empty
+        var source = folders[0]
+        source.status = .waitingDevice; source.destinationPath = nil; source.fileCount = 0; source.totalBytes = 0
+        source.lastSuccess = nil; source.initialDone = false
+        sourceAdded.folders = [source]
+        var initialDisconnected = empty
+        initialDisconnected.device = device
+        initialDisconnected.overall = .waitingDevice
+        initialDisconnected.message = "Dispositivo desconectado. A sincronização será retomada automaticamente."
+        initialDisconnected.device?.isConnected = false
         var attention = syncing
         attention.overall = .attention; attention.message = "Alguns arquivos precisam da sua atenção. Os demais continuam sendo sincronizados."
         attention.folders = folders; attention.issues = [issue]
@@ -244,7 +261,7 @@ enum ScreenRenderer {
         preparing.folders[0].status = .pending
         var multiple = syncing
         multiple.availableVolumes.append(secondVolume)
-        return [("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
+        return [("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
                 ("reconnected", preparing, .overview), ("folders-empty", noFolders, .folders), ("activity-empty", synced, .activity), ("attention", attention, .overview), ("multiple-devices", multiple, .devices), ("first-use", empty, .overview), ("no-folders", noFolders, .overview), ("paused", paused, .overview),
                 ("ejected", ejected, .devices), ("long-names", longNames, .folders), ("no-space", full, .overview), ("overview-syncing", syncing, .overview), ("overview-synced", synced, .overview), ("overview-waiting", waiting, .overview),
                 ("devices", syncing, .devices), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]

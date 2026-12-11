@@ -178,7 +178,7 @@ final class AppModel {
     func beginAddFolders() {
         FolderPicker.pick { urls in
             guard !urls.isEmpty else { return }
-            if self.snapshot.device?.isConnected == true {
+            if self.snapshot.device != nil {
                 self.addRequest = AddRequest(paths: urls.map(\.path))
             } else {
                 self.addFolders(urls) // no device to choose a place on: the device's default folder
@@ -244,7 +244,9 @@ final class AppModel {
             }
         }
         if !rejected.isEmpty { alertMessage = rejected.joined(separator: "\n") }
-        if results.contains(where: { if case .added = $0 { return true }; return false }) { section = .folders }
+        if results.contains(where: { if case .added = $0 { return true }; return false }) {
+            section = snapshot.device == nil ? .overview : .folders
+        }
     }
 
     // MARK: Preferences

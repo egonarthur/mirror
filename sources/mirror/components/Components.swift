@@ -73,6 +73,18 @@ extension FolderStatus {
     }
 }
 
+/// Reflects setup guidance without changing the engine snapshot or hiding operational warnings.
+struct SnapshotStatusSymbol: View {
+    var snapshot: StatusSnapshot
+    var size: CGFloat = 28
+    var body: some View {
+        Image(systemName: Presentation.statusSymbol(snapshot))
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(Presentation.setupStep(snapshot) == nil ? snapshot.overall.tint : Color.accentColor)
+            .symbolRenderingMode(.hierarchical).frame(width: size * 1.3)
+    }
+}
+
 struct StatusSymbol: View {
     var status: OverallStatus
     var size: CGFloat = 28
@@ -266,13 +278,13 @@ struct FolderRoute: View {
                 .foregroundStyle(.primary)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "arrow.turn.down.right").foregroundStyle(.tertiary)
-                Text(Presentation.destinationLabel(folder, volumePath: device?.volume?.path))
+                Text(device == nil ? "Destino a definir" : Presentation.destinationLabel(folder, volumePath: device?.volume?.path))
                     .lineLimit(2).truncationMode(.middle)
                 if folder.destinationPath != nil {
                     Text("· " + (device?.volume?.name ?? device?.name ?? "Dispositivo"))
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
-            }.foregroundStyle(folder.destinationPath == nil ? Color.orange : Color.secondary)
+            }.foregroundStyle(device == nil ? Color.secondary : folder.destinationPath == nil ? Color.orange : Color.secondary)
         }.font(.callout).accessibilityElement(children: .combine)
     }
 }

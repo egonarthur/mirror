@@ -10,10 +10,10 @@ struct MenuBarView: View {
         let snap = model.snapshot
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                StatusSymbol(status: snap.overall, size: 22)
+                SnapshotStatusSymbol(snapshot: snap, size: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(snap.title).font(.headline)
-                    Text(snap.message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(Presentation.statusTitle(snap)).font(.headline)
+                    Text(Presentation.statusMessage(snap)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -27,13 +27,22 @@ struct MenuBarView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 6) {
-                info("externaldrive", deviceLine(snap))
-                info("clock", "Última passada: \(Fmt.relative(snap.lastSuccessfulSync).lowercased())")
-                if snap.pendingOperations > 0 { info("tray", "\(snap.pendingOperations) \(snap.pendingOperations == 1 ? "operação pendente" : "operações pendentes")") }
-                if !model.activeIssues.isEmpty { info("exclamationmark.triangle", "\(model.activeIssues.count) \(model.activeIssues.count == 1 ? "item precisa" : "itens precisam") de atenção", tint: .orange) }
+            if Presentation.setupStep(snap) == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    info("externaldrive", deviceLine(snap))
+                    info("clock", "Última passada: \(Fmt.relative(snap.lastSuccessfulSync).lowercased())")
+                    if snap.pendingOperations > 0 { info("tray", "\(snap.pendingOperations) \(snap.pendingOperations == 1 ? "operação pendente" : "operações pendentes")") }
+                    if !model.activeIssues.isEmpty { info("exclamationmark.triangle", "\(model.activeIssues.count) \(model.activeIssues.count == 1 ? "item precisa" : "itens precisam") de atenção", tint: .orange) }
+                }
+            } else {
+                MenuButton(title: Presentation.setupStep(snap) == .source ? "Adicionar pasta de origem…" : "Escolher destino…",
+                           symbol: Presentation.statusSymbol(snap)) {
+                    NSApp.setActivationPolicy(.regular)
+                    openWindow(id: "main")
+                    NSApp.activate(ignoringOtherApps: true)
+                    if Presentation.setupStep(snap) == .source { model.beginAddFolders() } else { model.showDeviceSetup = true }
+                }
             }
-
             Divider()
 
             VStack(spacing: 2) {
@@ -46,10 +55,12 @@ struct MenuBarView: View {
                     .disabled(!Presentation.canSync(snap))
                 MenuButton(title: snap.isPaused ? "Retomar sincronização" : "Pausar sincronização",
                            symbol: snap.isPaused ? "play" : "pause") { model.togglePause() }
-                    .disabled(snap.device == nil)
+                    .disabled(snap.device == nil || snap.folders.isEmpty)
                 Divider().padding(.vertical, 4)
                 MenuButton(title: "Encerrar o Mirror", symbol: "power") { NSApp.terminate(nil) }
-                Text("Fechar a janela mantém o espelhamento ativo. Encerrar interrompe-o.")
+                Text(Presentation.setupStep(snap) == nil
+                     ? "Fechar a janela mantém o espelhamento ativo. Encerrar interrompe-o."
+                     : "Conclua a configuração pela janela do Mirror.")
                     .font(.caption2).foregroundStyle(.tertiary).padding(.horizontal, 8)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

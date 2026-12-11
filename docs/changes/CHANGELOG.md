@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1 — 2026-12-10 (origem primeiro e ícone)
+
+- Início orienta **Adicionar pasta de origem**, inclusive sem dispositivo selecionado. Sem origem configurada, a tela não sugere uma falha de conexão.
+- Após adicionar a origem, a orientação passa a escolher e autorizar o destino. Sidebar e barra de menus acompanham a mesma etapa; estados reais de erro e de desconexão de um espelho configurado continuam visíveis.
+- Adição de origens liberada na aba Pastas antes de escolher o dispositivo; caminho existente do serviço salva a origem e mantém autorização individual posterior.
+- Com dispositivo configurado mas ausente, a seleção da origem abre o planejamento do destino e aguarda reconexão; evita tentar adicionar silenciosamente em outro lugar.
+- Formulários replanejam ao conectar/desconectar e desabilitam o seletor do destino ausente.
+- Novo ícone vetorial AppKit, com duas superfícies sobrepostas em branco e azul sobre base azul profunda. Todas as representações de 16 a 1024 px geradas localmente; sem fontes ou recursos externos.
+- Testes novos verificam orientação inicial sem esconder falhas, persistência da origem sem dispositivo e autorização obrigatória ao escolher o destino depois da origem.
+- Motor, formato de configuração e testes anteriores preservados. Relatório: INTERFACE-1.1.1.
+
 ## 1.1.0 — 2026-12-10 (reformulação da interface)
 
 - Área Dispositivos própria: seleção, conexão, autorização de pastas, armazenamento e pasta padrão.

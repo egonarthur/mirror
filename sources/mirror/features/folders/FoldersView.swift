@@ -9,8 +9,8 @@ enum FolderPicker {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.canCreateDirectories = false
-        panel.prompt = "Espelhar"
-        panel.message = "Escolha as pastas que serão espelhadas no dispositivo."
+        panel.prompt = "Adicionar origem"
+        panel.message = "Escolha as pastas de origem no Mac. Você define o destino da cópia na próxima etapa."
         panel.begin { response in
             if response == .OK { completion(panel.urls) }
         }
@@ -27,13 +27,13 @@ struct FoldersView: View {
         Group {
             if folders.isEmpty {
                 ContentUnavailableView {
-                    Label("Nenhuma pasta", systemImage: "folder.badge.plus")
+                    Label("Adicione uma pasta de origem", systemImage: "folder.badge.plus")
                 } description: {
                     Text("Adicione as pastas do Mac que devem ser espelhadas no dispositivo externo.")
                 } actions: {
-                    Button("Adicionar pastas…") { model.beginAddFolders() }
+                    Button("Adicionar pasta de origem…") { model.beginAddFolders() }
                         .buttonStyle(.bordered)
-                        .disabled(model.snapshot.device == nil)
+
                 }
             } else {
                 List {
@@ -50,7 +50,7 @@ struct FoldersView: View {
             ToolbarItem {
                 Button { model.beginAddFolders() } label: { Label("Adicionar pastas", systemImage: "plus") }
                     .help("Adicionar pastas ao espelhamento")
-                    .disabled(model.snapshot.device == nil)
+
             }
         }
         .sheet(item: $editingExclusions) { folder in ExclusionsEditor(folder: folder) }
@@ -85,7 +85,12 @@ private struct FolderRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(folder.name).font(.headline).lineLimit(1).truncationMode(.middle)
-                        FolderStatusBadge(status: folder.status)
+                        if model.snapshot.device == nil && folder.status == .waitingDevice {
+                            Label("Defina o destino", systemImage: "externaldrive.badge.plus")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            FolderStatusBadge(status: folder.status)
+                        }
                     }
                     FolderRoute(folder: folder, device: model.snapshot.device)
                     DisclosureGroup("Caminhos completos", isExpanded: $showPaths) {
@@ -144,6 +149,7 @@ private struct FolderRow: View {
     }
 
     private var summary: String {
+        if model.snapshot.device == nil && !folder.initialDone { return "Origem adicionada. Defina o destino para iniciar a primeira cópia." }
         var parts = ["\(Fmt.count(folder.fileCount)) arquivos", Fmt.bytes(folder.totalBytes)]
         if let d = folder.lastSuccess { parts.append("última passada \(Fmt.relative(d).lowercased())") }
         return parts.joined(separator: " · ")

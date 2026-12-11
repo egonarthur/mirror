@@ -10,7 +10,7 @@ O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD
 
 ## 1. Instalar
 
-1. Dê dois cliques em **Mirror-1.1.0.dmg**. Abre uma janela com o **Mirror** e um atalho para
+1. Dê dois cliques em **Mirror-1.1.1.dmg**. Abre uma janela com o **Mirror** e um atalho para
    **Aplicativos**.
 2. Arraste o **Mirror** para **Aplicativos**.
 3. Ejete a imagem de instalação: no Finder, botão ⏏ ao lado de **Mirror** na barra lateral.
@@ -29,23 +29,28 @@ Apple. Isso acontece, por exemplo, quando o `.dmg` foi baixado ou recebido por A
 uma única vez: **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o Mirror e
 clique em **Abrir Mesmo Assim**.
 
-## 3. Escolher o dispositivo externo
+## 3. Adicionar a pasta de origem
 
-1. Conecte o SSD ou HD.
-2. Clique em **Escolher dispositivo…** na Visão geral ou em **Dispositivos**.
-3. Selecione o dispositivo e confirme **Usar este dispositivo**.
+1. Na primeira abertura, clique em **Adicionar pasta de origem…**.
+2. Escolha uma ou mais pastas do Mac no seletor nativo.
 
-O Mirror cria no dispositivo uma pasta chamada **Mirror**, onde guarda a identificação do dispositivo
-e, por padrão, as cópias. Ele só altera as pastas que você autorizar, exatamente onde você escolher.
-Todo o resto do dispositivo é seu e nunca é tocado.
+Você pode adicionar a origem antes de escolher um dispositivo. O Mirror guarda essa escolha, inclusive
+se você fechar e reabrir o app. Nada é copiado nesta etapa. A tela seguinte orienta a escolha do destino.
 
-O dispositivo é reconhecido pela identidade interna dele, e não pelo nome. Um outro disco com o mesmo
-nome é ignorado, e renomear o seu não atrapalha.
+Também é possível adicionar origens em **Pastas**, mesmo sem dispositivo escolhido. Quando um destino
+já está configurado, a associação continua passando pela escolha e confirmação da pasta de destino.
 
-## 4. Selecionar as pastas
+## 4. Escolher o destino e autorizar
 
-**Pastas › Adicionar pastas…** e escolha uma ou mais pastas. Em seguida, escolha onde as cópias ficam
-no dispositivo:
+1. Conecte o SSD ou HD e clique em **Escolher dispositivo de destino…** na Visão geral, ou use **Dispositivos**.
+2. Selecione o dispositivo e confirme **Usar este dispositivo**.
+3. Em **Autorizar…**, escolha onde a cópia de cada origem deve ficar e confirme a autorização.
+
+O Mirror cria no dispositivo uma pasta chamada **Mirror**, onde guarda a identificação e, por padrão,
+as cópias. Adicionar uma origem e conectar ou escolher um dispositivo **não** autoriza a cópia por si só.
+Somente as pastas autorizadas são gerenciadas; o restante do dispositivo é preservado.
+
+O dispositivo é reconhecido pela identidade interna, não pelo nome. Os destinos disponíveis são:
 
 - **Dentro da pasta Mirror** (recomendado): `/Volumes/SSD/Mirror/Projetos`.
 - **Na raiz do dispositivo**: `/Volumes/SSD/Projetos`.
@@ -59,7 +64,7 @@ O caminho final de cada cópia, o tamanho estimado e o espaço livre aparecem an
 - Se você confirmar que quer usá-la mesmo assim, nenhum arquivo dela é apagado sem a sua confirmação.
 - Pastas que se sobrepõem à de outra cópia são recusadas.
 
-A primeira cópia começa sozinha; o tempo depende do volume de dados. Depois disso, só as alterações são
+Depois de confirmar o destino da associação, a primeira cópia começa sozinha; o tempo depende do volume de dados. Depois disso, só as alterações são
 copiadas, em poucos segundos.
 
 Em **Pastas**, cada associação mostra a origem no Mac e o destino no dispositivo. Expanda **Caminhos completos** para consultar ou copiar os caminhos. Os botões permitem pausar, retomar ou autorizar; o menu **⋯** mantém as demais ações.
@@ -241,7 +246,7 @@ Se reinstalar o Mirror, escolher o mesmo dispositivo e adicionar de novo as mesm
 **Reutilizar cópia**, sem copiar tudo outra vez.
 
 
-## Interface da versão 1.1.0
+## Interface da versão 1.1.1
 
 - **Visão geral:** o título vem do estado real do serviço. “Última passada” indica a passada mais recente de uma pasta, e não garante que todas estejam atualizadas. O percentual é do arquivo atual.
 - **Dispositivos:** separa conexão, seleção e autorização por pasta; um dispositivo apenas conectado não recebe cópias. A pasta padrão e o identificador ficam nesta área.

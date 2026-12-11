@@ -1,5 +1,14 @@
 # Relatório de validação
 
+## Versão 1.1.1 — origem primeiro e ícone (2026-12-10)
+
+- Primeira abertura orienta adicionar a pasta de origem; sidebar e menu usam a mesma etapa, sem indicar desconexão antes de configurar uma associação.
+- Ícone vetorial redesenhado, com representações de 16 a 1024 px; sem recursos externos.
+- Suíte completa: 137 testes declarados, 133 aprovados, 4 opcionais pulados e 0 testes com falha. Quatro testes novos também passaram isoladamente.
+- Uma mensagem técnica SQLite 10 ocorreu na execução completa; preservada no relatório, sem causa isolada. Não ocorreu na execução dos novos testes isolados.
+- Núcleo preservado. Validação visual isolada; sem instalação ou homologação física.
+- Evidências e pacote: [INTERFACE-1.1.1](INTERFACE-1.1.1.md).
+
 ## Versão 1.1.0 — interface (2026-12-10)
 
 - Suíte completa: 133 testes declarados, 129 aprovados, 4 opcionais pulados e 0 falhas na execução final.

@@ -37,8 +37,8 @@ struct MirrorApp: App {
             MenuBarView()
                 .environment(model)
         } label: {
-            Image(systemName: model.snapshot.overall.menuBarSymbol)
-                .accessibilityLabel("Mirror: \(model.snapshot.title)")
+            Image(systemName: Presentation.menuBarSymbol(model.snapshot))
+                .accessibilityLabel("Mirror: \(Presentation.statusTitle(model.snapshot))")
         }
         .menuBarExtraStyle(.window)
     }
@@ -111,14 +111,14 @@ private struct SidebarStatus: View {
                 Label(device.volume?.name ?? device.name, systemImage: "externaldrive").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
             }
             HStack(spacing: 8) {
-            StatusSymbol(status: model.snapshot.overall, size: 14)
-            Text(model.snapshot.title)
+            SnapshotStatusSymbol(snapshot: model.snapshot, size: 14)
+            Text(Presentation.statusTitle(model.snapshot))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(Presentation.setupStep(model.snapshot) == nil ? 1 : 2)
             Spacer(minLength: 0)
             }
-            Text("Mac → dispositivo · 100% offline").font(.caption2).foregroundStyle(.tertiary)
+            Text("Espelhamento local").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 }

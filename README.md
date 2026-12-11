@@ -3,7 +3,7 @@
 Espelhamento local, contínuo e unidirecional de pastas do Mac para um dispositivo externo
 (SSD, HD, pen-drive). 100% offline, sem contas, sem nuvem, sem formatos proprietários.
 
-Conecte o dispositivo, escolha as pastas e esqueça: o Mirror copia cada alteração em segundos,
+Adicione as pastas de origem, escolha o destino e autorize a cópia: o Mirror copia cada alteração em segundos,
 retoma sozinho depois de desconexões, repouso ou reinicialização, e só pede sua atenção quando
 algo realmente precisa de uma decisão sua.
 
@@ -35,11 +35,13 @@ scripts/make-dmg.sh                # → dist/Mirror-<versão>.dmg, verificado
 ```
 Detalhes, assinatura estável e desinstalação: [docs/development/BUILD.md](docs/development/BUILD.md).
 
-## Interface 1.1.0
+## Interface 1.1.1
+
+A primeira abertura orienta adicionar a pasta de origem, sem aviso de desconexão antes de configurar o espelhamento. Ícone redesenhado com duas superfícies sobrepostas.
 
 Sidebar nativa com Visão geral, Dispositivos, Pastas, Atividade e Ajustes. Conexão e autorização são apresentadas separadamente; origem e destino ficam legíveis sem caminhos longos.
 
-Auditoria: [AUDIT-6](docs/reports/AUDIT-6.md). Validação e capturas: [INTERFACE-1.1.0](docs/reports/INTERFACE-1.1.0.md).
+Auditoria: [AUDIT-6](docs/reports/AUDIT-6.md). Validação da reformulação: [INTERFACE-1.1.0](docs/reports/INTERFACE-1.1.0.md). Ajuste inicial e ícone: [INTERFACE-1.1.1](docs/reports/INTERFACE-1.1.1.md).
 
 ## Desenvolvimento
 

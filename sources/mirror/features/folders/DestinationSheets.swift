@@ -191,6 +191,7 @@ struct AddFoldersSheet: View {
 
             if let device, let vol = device.volume {
                 DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name)
+                    .disabled(!device.isConnected)
                 if option.isCustom && request.paths.count == 1 {
                     Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct)
                         .font(.callout)
@@ -244,6 +245,7 @@ struct AddFoldersSheet: View {
             replan()
             model.estimateSources(request.paths) { estimate = $0 }
         }
+        .onChange(of: device?.isConnected) { _, _ in replan() }
         .onChange(of: option) { _, _ in if !option.isCustom { direct = false }; replan() }
         .onChange(of: direct) { _, _ in replan() }
     }
@@ -324,6 +326,7 @@ struct ChangeDestinationSheet: View {
             }
             if let device, let vol = device.volume {
                 DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name)
+                    .disabled(!device.isConnected)
                 if option.isCustom {
                     Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct).font(.callout)
                 }
@@ -380,6 +383,7 @@ struct ChangeDestinationSheet: View {
             loaded = true
             replan()
         }
+        .onChange(of: device?.isConnected) { _, _ in replan() }
         .onChange(of: option) { _, _ in if !option.isCustom { direct = false }; replan() }
         .onChange(of: direct) { _, _ in replan() }
     }
