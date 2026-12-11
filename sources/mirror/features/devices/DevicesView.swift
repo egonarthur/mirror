@@ -15,9 +15,24 @@ struct DevicesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: WorkspaceLayout.section) {
+                WorkspaceHeading(title: "Dispositivos")
                 if let device = model.snapshot.device {
                     DeviceCard()
+                    HStack(spacing: 12) {
+                        Button("Trocar dispositivo…") { model.showDeviceSetup = true }
+                        Menu {
+                            Button("Remover seleção…", role: .destructive) { confirmForget = true }
+                        } label: {
+                            Label("Mais ações do dispositivo", systemImage: "ellipsis.circle")
+                                .labelStyle(.iconOnly)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.choosingDevice)
                     if let problem = device.problem {
                         Label(problem.message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -53,11 +68,13 @@ struct DevicesView: View {
                             }.disabled(!device.isConnected)
                             if device.defaultFolder != device.rootName { Button("Usar \(device.rootName)") { model.setDefaultFolder(nil) } }
                         }
-                        Text("Cada pasta também pode ter seu próprio destino.").font(.caption).foregroundStyle(.secondary)
                     DisclosureGroup("Detalhes do dispositivo") {
                         VStack(alignment: .leading, spacing: 8) {
                             if let volume = device.volume {
                                 LabeledContent("Formato", value: volume.fileSystemDescription)
+                                if let note = volume.capabilities.limitationNote {
+                                    Text(note).foregroundStyle(.secondary)
+                                }
                                 if let uuid = volume.uuid { LabeledContent("Identificador", value: uuid).textSelection(.enabled) }
                                 LabeledContent("Localização", value: volume.path).textSelection(.enabled)
                             }
@@ -66,33 +83,37 @@ struct DevicesView: View {
                             }
                         }.font(.caption).padding(.top, 8)
                     }
-                    Button("Deixar de usar este dispositivo…", role: .destructive) { confirmForget = true }
                     }.padding(.top, 10)
                     }
+                    if !otherVolumes.isEmpty {
+                        Divider()
+                        DisclosureGroup("Outros dispositivos conectados") {
+                            DeviceSelectionList(includeCurrent: false).padding(.top, 8)
+                        }
+                    }
                 } else {
-                    ContentUnavailableView {
-                        Label("Escolha seu dispositivo", systemImage: "externaldrive.badge.plus")
-                    } description: {
-                        Text("Um SSD, HD ou pen-drive para receber as cópias das suas pastas.")
-                    } actions: {
-                        Button("Escolher dispositivo…") { model.showDeviceSetup = true }.buttonStyle(.bordered)
+                    VStack(alignment: .leading, spacing: 8) {
+                        WorkspaceEmptyState(
+                            title: "Selecione o dispositivo externo",
+                            symbol: "externaldrive.badge.plus",
+                            message: "Escolha o USB, SSD ou HD que vai receber as cópias."
+                        )
+                        DeviceSelectionList()
                     }
                 }
-                if !otherVolumes.isEmpty {
-                    Divider()
-                    Text("Outros dispositivos conectados").font(.headline)
-                    DeviceSelectionList(includeCurrent: false)
-                }
 
-            }.padding(28).frame(maxWidth: 820).frame(maxWidth: .infinity)
+            }.workspaceColumn()
         }
-        .navigationTitle("Dispositivos")
         .toolbar {
-            Button("Escolher dispositivo…", systemImage: "externaldrive.badge.plus") { model.showDeviceSetup = true }
-            Button("Atualizar", systemImage: "arrow.clockwise") { model.refreshVolumes() }
+            if model.snapshot.device != nil && otherVolumes.isEmpty {
+                Button("Atualizar", systemImage: "arrow.clockwise") { model.refreshVolumes() }
+            }
         }
-        .confirmationDialog("Deixar de usar este dispositivo?", isPresented: $confirmForget, titleVisibility: .visible) {
-            Button("Deixar de usar", role: .destructive) { model.forgetDestination() }
-        } message: { Text("O espelhamento para. Os arquivos que já estão no dispositivo serão mantidos.") }
+        .alert("Remover a seleção deste dispositivo?", isPresented: $confirmForget) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Remover seleção", role: .destructive) { model.forgetDestination() }
+        } message: {
+            Text("O espelhamento será interrompido. As pastas de origem e as cópias existentes serão mantidas.")
+        }
     }
 }

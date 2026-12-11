@@ -18,15 +18,21 @@ public enum Presentation {
         switch setupStep(snapshot) {
         case .source: return "Adicione uma pasta de origem"
         case .destination: return "Selecione o dispositivo externo"
-        case nil: return snapshot.title
+        case nil:
+            if snapshot.overall == .waitingFile { return "Aguardando o arquivo terminar de ser salvo" }
+            if snapshot.overall == .attention, snapshot.spaceExhausted, snapshot.device?.problem == nil {
+                return "Espaço insuficiente"
+            }
+            return snapshot.title
         }
     }
 
-    public static func statusMessage(_ snapshot: StatusSnapshot) -> String {
-        switch setupStep(snapshot) {
-        case .source: return "Dispositivo selecionado. Agora escolha a pasta do Mac que você quer espelhar."
-        case .destination: return "Escolha um USB, SSD ou HD conectado ao Mac para receber o espelho."
-        case nil: return snapshot.message
+    public static func statusSubtitle(_ snapshot: StatusSnapshot) -> String? {
+        switch snapshot.overall {
+        case .critical, .partial: return snapshot.message
+        case .attention:
+            return snapshot.spaceExhausted && snapshot.device?.problem == nil ? nil : snapshot.message
+        default: return nil
         }
     }
 

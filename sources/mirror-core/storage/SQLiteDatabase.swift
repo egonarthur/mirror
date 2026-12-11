@@ -77,8 +77,6 @@ public final class SQLiteDatabase {
         }
     }
 
-    public var lastInsertRowID: Int64 { sqlite3_last_insert_rowid(handle) }
-
     private func prepare(_ sql: String, _ params: [Value]) throws -> OpaquePointer? {
         var stmt: OpaquePointer?
         let rc = sqlite3_prepare_v2(handle, sql, -1, &stmt, nil)

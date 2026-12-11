@@ -52,6 +52,7 @@ final class AppModel {
     struct AddRequest: Identifiable {
         let id = UUID()
         var paths: [String]
+        var section: AppSection = .overview
     }
 
     struct AdoptionRequest: Identifiable {
@@ -115,14 +116,16 @@ final class AppModel {
     func setInterfaceVisible(_ visible: Bool) {
         guard visible != interfaceVisible else { return }
         interfaceVisible = visible
-        if visible, let d = deferredSnapshot { deferredSnapshot = nil; snapshot = d }
+        if visible, !serviceUnresponsive, let d = deferredSnapshot { deferredSnapshot = nil; snapshot = d }
         service?.setInterfaceVisible(visible)
     }
 
     private func checkLiveness() {
         guard service != nil, ProcessInfo.processInfo.systemUptime - lastSnapshotAt > Self.livenessTimeout, !serviceUnresponsive else { return }
         serviceUnresponsive = true
+        deferredSnapshot = nil
         snapshot.overall = .attention
+        snapshot.progress = nil
         snapshot.message = "O Mirror não está respondendo. O estado exibido pode estar desatualizado."
         service?.store.tech(.error, "ui", "no status from the service for \(Int(Self.livenessTimeout))s")
     }
@@ -142,7 +145,7 @@ final class AppModel {
                         try? await Task.sleep(for: .seconds(2))
                         guard let self else { return }
                         self.iconUpdateScheduled = false
-                        guard !self.interfaceVisible, let d = self.deferredSnapshot, d.overall != self.snapshot.overall else { return }
+                        guard !self.interfaceVisible, !self.serviceUnresponsive, let d = self.deferredSnapshot, d.overall != self.snapshot.overall else { return }
                         self.lastIconUpdate = ProcessInfo.processInfo.systemUptime
                         self.deferredSnapshot = nil
                         self.snapshot = d
@@ -195,7 +198,8 @@ final class AppModel {
         FolderPicker.pick { urls in
             guard !urls.isEmpty else { return }
             if self.snapshot.device != nil {
-                self.addRequest = AddRequest(paths: urls.map(\.path))
+                if self.snapshot.folders.isEmpty { self.section = .overview }
+                self.addRequest = AddRequest(paths: urls.map(\.path), section: self.section)
             } else {
                 self.addFolders(urls) // no device to choose a place on: the device's default folder
             }
@@ -277,7 +281,6 @@ final class AppModel {
 
     func preferencesChanged() { service?.preferencesChanged() }
 
-    var activeIssues: [MirrorCore.Issue] { snapshot.issues.filter(\.needsAttention) }
 
     func folderName(_ id: UUID) -> String { snapshot.folders.first { $0.id == id }?.name ?? "" }
 }

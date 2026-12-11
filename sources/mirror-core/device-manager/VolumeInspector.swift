@@ -1,3 +1,4 @@
+import DiskArbitration
 import Foundation
 
 /// Reads volume information from Foundation resource values and statfs(2).
@@ -44,16 +45,22 @@ public enum VolumeInspector {
         _ = stat("/", &rootDev)
         // Mounted file systems from the kernel's table without waiting on any of them (MNT_NOWAIT), and
         // non-local ones (network shares, which can hang for minutes) dropped before any query touches them.
+        let session = DASessionCreate(kCFAllocatorDefault)
         return localMountPoints().compactMap { path -> VolumeInfo? in
             let url = URL(fileURLWithPath: path, isDirectory: true)
             guard path.hasPrefix("/Volumes/") else { return nil }
             guard let v = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
             if v.volumeIsRootFileSystem == true { return nil }
             if v.volumeIsLocal == false { return nil } // network shares are out of scope
-            guard let info = inspect(path: path), info.path == path else { return nil }
+            guard var info = inspect(path: path), info.path == path else { return nil }
             if info.deviceID == Int32(rootDev.st_dev) { return nil }
             // Internal APFS volumes (Preboot, Data, …) are hidden; internal secondary partitions are excluded.
             if info.isInternal { return nil }
+            if let session, let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, session, url as CFURL),
+               let description = DADiskCopyDescription(disk) as? [String: Any] {
+                info.isDiskImage = description[kDADiskDescriptionDeviceModelKey as String] as? String == "Disk Image"
+                    || description[kDADiskDescriptionDeviceProtocolKey as String] as? String == "Disk Image"
+            }
             return info
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

@@ -160,14 +160,14 @@ enum WindowOpener {
 /// User notifications for situations that need attention. Rate limiting is done by the service.
 final class UserNotifier: MirrorNotifier, @unchecked Sendable {
     func notify(id: String, title: String, body: String) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
             guard granted else { return }
             let center = UNUserNotificationCenter.current()
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = body
-            content.sound = .default
-            center.add(UNNotificationRequest(identifier: id + "-" + UUID().uuidString, content: content, trigger: nil))
+            content.threadIdentifier = "mirror-attention"
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
         }
     }
 }

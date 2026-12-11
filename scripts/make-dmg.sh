@@ -16,6 +16,11 @@ REBUILD=0
 
 fail() { echo "✗ $*" >&2; exit 1; }
 
+has_installer_layout() {
+  [[ -s "$1/.background/install.tiff" && -s "$1/.DS_Store" ]] &&
+    LC_ALL=C grep -aqF 'backgroundImageAlias' "$1/.DS_Store"
+}
+
 # 1. Aplicativo atualizado em relação ao código-fonte.
 stale() {
   [[ ! -x "$BIN" ]] && return 0
@@ -69,6 +74,8 @@ mkdir -p "$STAGE"
 ditto "$APP" "$STAGE/Mirror.app"
 ln -s /Applications "$STAGE/Applications"
 cp "$APP/Contents/Resources/AppIcon.icns" "$STAGE/.VolumeIcon.icns"
+mkdir "$STAGE/.background"
+swift scripts/make-dmg-background.swift "$STAGE/.background/install.tiff"
 
 echo "› Criando a imagem…"
 hdiutil create -quiet -volname "Mirror" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$WORK/rw.dmg"
@@ -81,23 +88,59 @@ MNT=$(attach "$WORK/rw.dmg" -noverify)
 [[ -d "$MNT" ]] || fail "não foi possível montar a imagem temporária"
 # Ícone próprio do volume (atributo "custom icon" na raiz) e nenhum resíduo do sistema.
 xattr -wx com.apple.FinderInfo "0000000000000000040000000000000000000000000000000000000000000000" "$MNT"
-rm -rf "$MNT/.fseventsd" "$MNT/.Trashes" "$MNT/.Spotlight-V100" "$MNT/.DS_Store"
+chflags hidden "$MNT/.background"
+echo "› Organizando a janela de instalação…"
+osascript - "$MNT" <<'APPLESCRIPT'
+on run argv
+    set volumeRoot to POSIX file (item 1 of argv) as alias
+    set artwork to POSIX file ((item 1 of argv) & "/.background/install.tiff") as alias
+    tell application "Finder"
+        open volumeRoot
+        set installerWindow to container window of folder volumeRoot
+        set current view of installerWindow to icon view
+        set toolbar visible of installerWindow to false
+        set statusbar visible of installerWindow to false
+        set bounds of installerWindow to {160, 120, 700, 383}
+        tell icon view options of installerWindow
+            set arrangement to not arranged
+            set icon size to 96
+            set text size to 13
+            set background picture to artwork
+        end tell
+        set extension hidden of item "Mirror.app" of folder volumeRoot to true
+        set position of item "Mirror.app" of folder volumeRoot to {135, 89}
+        set position of item "Applications" of folder volumeRoot to {405, 89}
+        -- Keep packaging artwork out of view even when Finder shows hidden items.
+        set position of item ".background" of folder volumeRoot to {720, 89}
+        update folder volumeRoot
+        delay 1
+        close installerWindow
+    end tell
+end run
+APPLESCRIPT
+for attempt in {1..60}; do
+  has_installer_layout "$MNT" && break
+  sleep 0.25
+done
+has_installer_layout "$MNT" || fail "o Finder não salvou o layout da janela"
+rm -rf "$MNT/.fseventsd" "$MNT/.Trashes" "$MNT/.Spotlight-V100"
 hdiutil detach "$MNT" -quiet
 MNT=""
 
 echo "› Comprimindo…"
-rm -f "$OUT"
-hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$OUT"
+FINAL="$WORK/Mirror-$VERSION.dmg"
+hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$FINAL"
 
 # 4. Verificação do DMG final.
 echo "› Verificando $OUT…"
-hdiutil verify -quiet "$OUT" || fail "soma de verificação interna do DMG inválida"
-MNT=$(attach "$OUT" -readonly)
+hdiutil verify -quiet "$FINAL" || fail "soma de verificação interna do DMG inválida"
+MNT=$(attach "$FINAL" -readonly)
 [[ -d "$MNT" ]] || fail "o DMG não monta"
 VISIBLE=$(ls "$MNT" | sort | tr '\n' ' ')
 [[ "$VISIBLE" == "Applications Mirror.app " ]] || fail "conteúdo visível inesperado: $VISIBLE"
 [[ "$(readlink "$MNT/Applications")" == "/Applications" ]] || fail "atalho para Aplicativos inválido"
-HIDDEN=$(ls -A "$MNT" | grep '^\.' | grep -vxE '\.VolumeIcon\.icns|\.fseventsd' | tr '\n' ' ' || true)
+has_installer_layout "$MNT" || fail "layout de instalação incompleto"
+HIDDEN=$(ls -A "$MNT" | grep '^\.' | grep -vxE '\.VolumeIcon\.icns|\.fseventsd|\.DS_Store|\.background' | tr '\n' ' ' || true)
 [[ -z "$HIDDEN" ]] || fail "arquivos ocultos inesperados: $HIDDEN"
 codesign --verify --strict "$MNT/Mirror.app" || fail "assinatura inválida dentro do DMG"
 [[ "$(codesign -dvvv "$MNT/Mirror.app" 2>&1 | sed -n 's/^CDHash=//p')" == "$CDHASH" ]] || fail "o app do DMG difere de build/Mirror.app"
@@ -106,6 +149,7 @@ codesign --verify --strict "$MNT/Mirror.app" || fail "assinatura inválida dentr
 hdiutil detach "$MNT" -quiet
 MNT=""
 
+mv -f "$FINAL" "$OUT"
 (cd dist && shasum -a 256 "Mirror-$VERSION.dmg" > "Mirror-$VERSION.dmg.sha256")
 SIZE=$(du -h "$OUT" | awk '{print $1}')
 echo "✓ $OUT ($SIZE) — Mirror $VERSION (build $BUILD, $BUNDLE_ID), CDHash $CDHASH"

@@ -64,20 +64,22 @@ struct ActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            WorkspaceHeading(title: "Atividade")
+                .padding(.horizontal, WorkspaceLayout.inset)
+                .padding(.top, WorkspaceLayout.top)
+                .padding(.bottom, 8)
             filterBar
             Divider()
             list.frame(maxWidth: .infinity, maxHeight: .infinity)
             if selection != nil {
                 Divider()
                 HStack {
-                    Text("Registro selecionado").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("Ver detalhes…") { showDetail = true }
-                }.padding(12)
+                }.padding(.horizontal, WorkspaceLayout.inset).padding(.vertical, 12)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Atividade")
         .sheet(isPresented: $showDetail) {
             VStack(spacing: 0) {
                 detail
@@ -124,13 +126,13 @@ struct ActivityView: View {
                     }
                 }.padding(.top, 6)
             } label: {
-                Text(folderID != nil || kindFilter != .all || resultFilter != .all ? "Filtros aplicados" : "Filtrar por pasta ou acontecimento")
+                Text(folderID != nil || kindFilter != .all || resultFilter != .all ? "Filtros aplicados" : "Filtros")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         .labelsHidden()
         .controlSize(.small)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, WorkspaceLayout.inset)
         .padding(.vertical, 10)
     }
 
@@ -148,18 +150,32 @@ struct ActivityView: View {
         let groups = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.timestamp) }
         return List(selection: $selection) {
             ForEach(groups.keys.sorted(by: >), id: \.self) { day in
-                Section(Fmt.day(day)) {
+                Section {
                     ForEach(groups[day]!) { e in
                         ActivityRow(entry: e).tag(e.id)
+                            .listRowInsets(WorkspaceLayout.rowInsets)
+                            .listRowSeparator(.hidden)
                             .contextMenu { Button("Ver detalhes…") { selection = e.id; showDetail = true } }
                             .onTapGesture(count: 2) { selection = e.id; showDetail = true }
                     }
+                } header: {
+                    Text(Fmt.day(day))
+                        .padding(.leading, WorkspaceLayout.inset - 8)
                 }
             }
         }
-        .overlay {
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .overlay(alignment: .topLeading) {
             if entries.isEmpty && !loading {
-                ContentUnavailableView("Nenhuma atividade", systemImage: "clock", description: Text(query.isEmpty && kindFilter == .all && resultFilter == .all && folderID == nil ? "As cópias e alterações aparecerão aqui, organizadas por dia." : "Nenhum registro corresponde aos filtros. Experimente outro período ou busca."))
+                let hasFilters = !query.isEmpty || kindFilter != .all || resultFilter != .all || folderID != nil
+                WorkspaceEmptyState(
+                    title: hasFilters ? "Nenhum registro encontrado" : "Nenhuma atividade",
+                    symbol: "clock",
+                    message: hasFilters ? "Experimente outro período ou busca." : "As cópias e alterações aparecerão aqui, organizadas por dia."
+                )
+                .padding(.horizontal, WorkspaceLayout.inset)
+                .padding(.top, WorkspaceLayout.top)
             }
         }
     }
@@ -176,11 +192,19 @@ struct ActivityView: View {
                         if let f = e.folderName { row("Pasta", f) }
                         if let n = e.fileName, !n.isEmpty { row("Arquivo", n) }
                         if let s = e.size { row("Tamanho", Fmt.bytes(s)) }
-                        if let d = e.durationMs { row("Duração", d < 1000 ? "\(d) ms" : String(format: "%.1f s", Double(d) / 1000)) }
-                        if let a = e.attempts { row("Tentativas", "\(a)") }
                     }
-                    if let s = e.sourcePath { pathBlock("Origem", s) }
-                    if let d = e.destinationPath { pathBlock("Destino", d) }
+                    if e.durationMs != nil || e.attempts != nil || e.sourcePath != nil || e.destinationPath != nil {
+                        DisclosureGroup("Dados técnicos") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if let s = e.sourcePath { pathBlock("Origem", s) }
+                                if let d = e.destinationPath { pathBlock("Destino", d) }
+                                if let d = e.durationMs { Text("Duração: \(d) ms") }
+                                if let a = e.attempts { Text("Tentativas: \(a)") }
+                            }
+                            .font(.caption)
+                            .padding(.top, 8)
+                        }
+                    }
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -262,7 +286,12 @@ private struct ActivityRow: View {
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .leading)
-            Image(systemName: symbol).foregroundStyle(tint).frame(width: 18)
+            Image(systemName: symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(MirrorPalette.surface, in: Circle())
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.message).lineLimit(2)
                 if let folder = entry.folderName, entry.kind != .info {
@@ -308,7 +337,7 @@ private struct ActivityRow: View {
             case .issueResolved, .syncCompleted, .deviceConnected: return .green
             case .deletionHeld: return .orange
             case .waiting: return .secondary
-            default: return .accentColor
+            default: return .secondary
             }
         }
     }

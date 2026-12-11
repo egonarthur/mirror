@@ -27,11 +27,13 @@ sources/mirror/                     app SwiftUI
   app/           MirrorApp (cenas), AppModel (ponte @Observable), AppDelegate (ciclo de vida,
                  notificações, login), ScreenRenderer (apenas DEBUG)
   features/      overview, devices, folders, activity, settings, menu-bar, onboarding
-  components/    StatusSymbol, CapacityBar, Card, Metric, AttentionBanner, formatação
-sources/mirror-presentation/         regras puras de apresentação, sem E/S e sem estado operacional
+  components/    StatusSymbol, FolderStatusBadge, CapacityBar, StorageBar, AttentionBanner, formatação;
+                 WorkspaceLayout (margens, títulos, estados vazios, paleta, botão principal)
+sources/mirror-presentation/         regras puras de apresentação, sem E/S e sem estado operacional;
+                                     DestinationOption: única tradução da escolha de local para o motor
 tests/mirror-presentation-tests/     projeções de conexão, autorização, caminhos e armazenamento
 tests/mirror-core-tests/
-scripts/         build-app.sh, make-dmg.sh, test.sh, make-icon.swift
+scripts/         build-app.sh, make-dmg.sh, test.sh, make-icon.swift, make-dmg-background.swift
 ```
 
 ## Regras de código

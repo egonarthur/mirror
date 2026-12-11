@@ -10,8 +10,6 @@ import os
 public final class DeviceGate: @unchecked Sendable {
     private let queue: DispatchQueue
     public let timeout: TimeInterval
-    /// When the call currently running on the gate's queue started (nil = idle).
-    private let busySince = OSAllocatedUnfairLock<Date?>(initialState: nil)
     /// Set when a caller gave up waiting; cleared when that call returns.
     private let stuck = OSAllocatedUnfairLock(initialState: false)
     /// Called on the gate's queue when a call that had timed out finally returns.
@@ -25,9 +23,6 @@ public final class DeviceGate: @unchecked Sendable {
     /// True while a call that exceeded the timeout has not returned yet.
     public var isStuck: Bool { stuck.withLock { $0 } }
 
-    /// Start of the call that is stuck, if any.
-    public var stuckSince: Date? { isStuck ? busySince.withLock { $0 } : nil }
-
     /// Runs `body` on the gate's queue and waits at most `timeout`. Returns nil if the gate is stuck or the
     /// call did not finish in time (its result, if it ever comes, is discarded).
     public func run<T: Sendable>(_ body: @escaping @Sendable () -> T) -> T? {
@@ -35,9 +30,7 @@ public final class DeviceGate: @unchecked Sendable {
         let box = ResultBox<T>()
         let done = DispatchSemaphore(value: 0)
         queue.async { [self] in
-            busySince.withLock { $0 = Date() }
             let value = body()
-            busySince.withLock { $0 = nil }
             box.set(value)
             done.signal()
             let wasStuck = stuck.withLock { s -> Bool in let w = s; s = false; return w }

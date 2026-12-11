@@ -151,13 +151,13 @@ rsync não oferece com garantia.
 | D9 | App não-sandbox, assinatura *ad-hoc* | Sandbox exigiria entitlements e assinatura de desenvolvedor. Acesso a pastas via seletor nativo; TCC pede permissão quando necessário. |
 | D10 | Um dispositivo de destino ativo | Requisito fala em "o dispositivo"; reduz estados. Multidestino fica fora de escopo. |
 | D11 | Disk Arbitration só para aprovar desmontagens (revista na 1.0.4) | Identificação e eventos de montagem continuam com `NSWorkspace`/`statfs` (§4). Ver D20. |
-| D12 | Identidade reconferida pelo marcador a cada trabalho, antes de exclusões e de reparos (1.0.1) | `st_dev` e ponto de montagem podem ser herdados por outro disco; a guarda por `st_dev` sozinha não basta (AUDIT-2 A-02). |
-| D13 | Confirmação de gravação por formato: barreira em APFS/HFS+, descarga completa em exFAT/FAT32; sem confirmação, nada é instalado (1.0.1) | Formatos sem *journaling* não ordenam dados e `rename` com barreira (AUDIT-2 A-01/A-11). Durabilidade em lote foi rejeitada. |
-| D14 | Estado do dispositivo revalidado periodicamente pelo monitor de saúde, não só por notificações (1.0.1) | Notificações podem ser perdidas; um app "normal" que não sincroniza é a pior falha (AUDIT-2 A-03). |
+| D12 | Identidade reconferida pelo marcador a cada trabalho, antes de exclusões e de reparos (1.0.1) | `st_dev` e ponto de montagem podem ser herdados por outro disco; a guarda por `st_dev` sozinha não basta. |
+| D13 | Confirmação de gravação por formato: barreira em APFS/HFS+, descarga completa em exFAT/FAT32; sem confirmação, nada é instalado (1.0.1) | Formatos sem *journaling* não ordenam dados e `rename` com barreira. Durabilidade em lote foi rejeitada. |
+| D14 | Estado do dispositivo revalidado periodicamente pelo monitor de saúde, não só por notificações (1.0.1) | Notificações podem ser perdidas; um app "normal" que não sincroniza é a pior falha. |
 | D15 | Injeção de falhas só para testes, por raiz gerenciada (`FaultInjection`) (1.0.1) | Permite simular falhas de gravação/confirmação/rename/remoção em testes paralelos; inativa no app (uma leitura atômica). |
 | D16 | Aplicativo convencional, sem supervisor (1.0.2) | Decisão de produto (antigo A-16): sem LaunchAgent/LaunchDaemon, processo auxiliar ou reabertura automática. Início na sessão só por `SMAppService.mainApp`. Autorrecuperação existe **dentro** do processo (monitor de saúde, revalidação, novas tentativas); nada supervisiona a existência do processo. Após falha, a próxima abertura reconcilia tudo a partir do disco (D5). |
-| D17 | Portão de dispositivo com espera limitada para a E/S da fila de controle (1.0.2) | Uma chamada presa no núcleo não é interrompível; o portão limita o tempo de espera, impede acúmulo de threads e revalida sozinho quando ela volta (AUDIT-3 C-01). Mudança mínima: o código de controle continua síncrono. |
-| D18 | Instalação de cópia exige estabilidade antes e identidade igual depois, incluindo `ctime` (1.0.2) | A cópia "sem estabilidade" da 1.0.1 podia instalar um estado intermediário no lugar de uma cópia íntegra. `ctime` não pode ser restaurado por programas (AUDIT-3 C-03). |
+| D17 | Portão de dispositivo com espera limitada para a E/S da fila de controle (1.0.2) | Uma chamada presa no núcleo não é interrompível; o portão limita o tempo de espera, impede acúmulo de threads e revalida sozinho quando ela volta. Mudança mínima: o código de controle continua síncrono. |
+| D18 | Instalação de cópia exige estabilidade antes e identidade igual depois, incluindo `ctime` (1.0.2) | A cópia "sem estabilidade" da 1.0.1 podia instalar um estado intermediário no lugar de uma cópia íntegra. `ctime` não pode ser restaurado por programas. |
 | D20 | Ejeção normal exige pausa (1.2.2) | Disk Arbitration consulta o Mirror antes de desmontar um destino pronto. A fila de controle verifica a pausa global e aguarda nova tentativa se ainda houver operação em curso. O Mirror orienta o usuário quando recusa o pedido. Remoção física e desmontagem forçada podem contornar a aprovação. |
 | D21 | Identidade reconferida imediatamente antes de cada substituição, movimento e exclusão (1.0.4) | D12 conferia o marcador no início de cada trabalho. Entre esse momento e uma operação, outro disco ligado na mesma porta pode herdar o mesmo `st_dev` e o mesmo caminho de montagem. Custo: uma leitura do marcador (poucos µs) por operação. Depois da conferência, o `rename` fica preso ao dispositivo verificado (temporário em outro disco falha com `EXDEV`) e a exclusão de diretórios usa descritores abertos nele. |
 | D22 | Destino por associação, cada uma confinada à sua própria pasta (1.0.5) | O usuário escolhe onde fica cada cópia: dentro de `Mirror/` (recomendado e padrão), na raiz do dispositivo (`/Volumes/SSD/Projetos`) ou em qualquer pasta, criada pelo seletor nativo. O destino é guardado **relativo à raiz do volume**, de modo que outro ponto de montagem não muda nada. Cada trabalho recebe um contexto restrito (`DestinationContext.managedPath`): a guarda aceita somente a pasta da associação e, para temporários e marcador, exatamente `Mirror/.mirror` e `Mirror/.mirror/tmp`. A própria pasta gerenciada nunca é item de exclusão ou movimento. Nunca: a raiz inteira, a pasta `Mirror` em si, `.mirror`, pastas ocultas ou de sistema, destinos sobrepostos (mesma pasta, uma dentro da outra, maiúsculas/minúsculas, NFC/NFD) ou caminhos com links. |
@@ -165,7 +165,8 @@ rsync não oferece com garantia.
 | D24 | Área de controle fixa em `Mirror/.mirror` (1.0.5) | Marcador de identidade e temporários continuam na pasta `Mirror`, mesmo quando nenhuma cópia fica nela: identidade do dispositivo e `rename(2)` atômico (mesmo volume) inalterados. Migração da 1.0.4 é nula: os campos novos são opcionais, e associações antigas continuam em `Mirror/<nome>` sem mover, renomear ou recopiar nada. |
 | D25 | Mudança de destino preserva a cópia antiga (1.0.5) | A associação antiga é suspensa, o novo caminho validado, e a cópia anterior nunca é movida nem apagada: apenas deixa de ser atualizada. Em APFS, a cópia anterior pode ser reaproveitada por `clonefile(2)` (sem gravar dados; clone em `.mirror/tmp`, depois `renameatx_np(RENAME_EXCL)`), e a passada completa seguinte reconcilia. Em exFAT/FAT a nova cópia vem do Mac. |
 | D26 | Associações autorizadas por dispositivo (1.0.6) | Conectar um dispositivo não autoriza nada. Escolhê-lo autoriza só o dispositivo. Cada pasta precisa ser autorizada nele, com a escolha do destino (`awaitingAuthorization`). O marcador de cada dispositivo guarda as associações autorizadas nele, e voltar a um dispositivo restaura os destinos que ele registra para esta configuração (pelo `id` da pasta). Pasta não autorizada não é agendada, não é registrada no marcador e não tem destino exibido. |
-| D19 | Detecção dirigida por `ctime` + verificação de integridade por pasta, retomável por caminho (1.0.2) | Reescritas com mesmo tamanho e data são achadas na reconciliação seguinte sem ler arquivos inalterados; a verificação semanal continua como rede de proteção, inclusive em exFAT/FAT32 (AUDIT-3 C-06/C-07). Sem índice persistente de arquivos (D5 mantida). |
+| D27 | Espelho direto na raiz, opcional e restrito (1.2.0) | Modo escolhido explicitamente por associação, uma por dispositivo, sem outras associações ativas nele. A autorização cobre só os itens de primeiro nível **criados** pelo Mirror, registrados na área de controle com nome e identidade (inode + criação + tipo); uma pasta criada delimita sua subárvore. Itens preexistentes, nomes reservados, links e itens substituídos ficam pendentes e nunca são adotados nem apagados. Cada instalação na raiz é registrada antes (operação pendente durável) e usa `RENAME_EXCL`, de modo que uma interrupção é reconhecida pela identidade e um arquivo surgido durante a cópia nunca é substituído. Registro corrompido ou perdido nunca amplia a autorização. Limite: não protege contra alterações adversariais simultâneas entre duas chamadas do sistema. |
+| D19 | Detecção dirigida por `ctime` + verificação de integridade por pasta, retomável por caminho (1.0.2) | Reescritas com mesmo tamanho e data são achadas na reconciliação seguinte sem ler arquivos inalterados; a verificação semanal continua como rede de proteção, inclusive em exFAT/FAT32. Sem índice persistente de arquivos (D5 mantida). |
 
 ## 8. Estrutura no dispositivo
 
@@ -190,16 +191,17 @@ criadas).
 ```
 Package.swift
 sources/mirror-core/      núcleo (sem SwiftUI)
-  models/ errors/ storage/ activity-log/ device-manager/ file-watcher/
+  models/ errors/ storage/ device-manager/ file-watcher/
   safety/ health-monitor/ service/
   sync-engine/{scanning,planning,execution,retry,integrity}
 sources/mirror/          app SwiftUI
-  app/ features/{overview,folders,activity,settings,menu-bar,onboarding} components/ resources/
-tests/mirror-core-tests/
-scripts/                 build-app.sh, make-dmg.sh, test.sh, make-icon.swift
+  app/ features/{overview,devices,folders,activity,settings,menu-bar,onboarding} components/ resources/
+sources/mirror-presentation/  regras puras de apresentação (testáveis)
+tests/mirror-core-tests/ tests/mirror-presentation-tests/
+scripts/                 build-app.sh, make-dmg.sh, make-dmg-background.swift, make-icon.swift, test.sh
 docs/
 ```
 
 Documentos relacionados: [SYNC_ENGINE.md](SYNC_ENGINE.md), [SECURITY.md](SECURITY.md),
-[RELIABILITY.md](RELIABILITY.md), [DATA_MODEL.md](DATA_MODEL.md), [../development/ROADMAP.md](../development/ROADMAP.md),
+[RELIABILITY.md](RELIABILITY.md), [DATA_MODEL.md](DATA_MODEL.md),
 [../development/TESTING.md](../development/TESTING.md).

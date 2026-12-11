@@ -36,4 +36,4 @@ Leia `docs/architecture/ARCHITECTURE.md` antes de mudar qualquer coisa no motor.
 
 ## Build
 - `scripts/build-app.sh` → `build/Mirror.app` (assinatura ad-hoc). Sem Xcode.
-- `scripts/make-dmg.sh` → `dist/Mirror-<versão>.dmg` (empacota e verifica o mesmo `build/Mirror.app`).
+- `scripts/make-dmg.sh` → `dist/Mirror-<versão>.dmg` (empacota e verifica o mesmo `build/Mirror.app`). Usa o Finder da sessão gráfica para gravar o layout da janela de instalação na imagem temporária.

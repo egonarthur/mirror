@@ -10,9 +10,8 @@ O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD
 
 ## 1. Instalar
 
-1. Dê dois cliques em **Mirror-1.2.2.dmg**. Abre uma janela com o **Mirror** e um atalho para
-   **Aplicativos**.
-2. Arraste o **Mirror** para **Aplicativos**.
+1. Dê dois cliques em **Mirror-1.3.4.dmg** para abrir a janela de instalação no Finder.
+2. Siga a seta e arraste o **Mirror** para **Aplicativos**.
 3. Ejete a imagem de instalação: no Finder, botão ⏏ ao lado de **Mirror** na barra lateral.
    O arquivo `.dmg` pode ser guardado ou apagado.
 4. Abra o Mirror como qualquer app: **Aplicativos**, **Spotlight** (⌘-espaço, "Mirror") ou
@@ -32,14 +31,16 @@ clique em **Abrir Mesmo Assim**.
 ## 3. Selecionar o dispositivo e a origem
 
 1. Abra a **Visão geral**. Os USBs, SSDs e HDs disponíveis aparecem nessa tela.
-2. Selecione o dispositivo e confirme **Usar este dispositivo**.
-3. Clique em **Adicionar pasta de origem…** e escolha a pasta do Mac.
+2. Selecione o dispositivo, clique em **Continuar** e confirme **Usar este dispositivo**. Antes de confirmar, clique novamente no dispositivo marcado para desmarcá-lo. Imagens de disco e volumes somente leitura ficam em **Volumes indisponíveis**.
+3. Clique em **Escolher pasta…** e selecione a pasta do Mac.
 
 ## 4. Definir onde ficam as cópias
 
+A etapa **Destino** aparece na janela principal após a escolha da origem. Use **Cancelar** para voltar.
+
 - **Nova pasta no dispositivo (recomendado)** permite informar o nome da pasta exclusiva no dispositivo.
 - **Raiz do dispositivo, sem criar pasta** coloca o conteúdo da origem no primeiro nível do dispositivo. O Mirror gerencia os itens que ele criou e preserva itens preexistentes. Se houver um nome em conflito, a cópia daquele item fica pendente. Esse modo aceita uma única associação por dispositivo.
-- **Escolher pasta existente…** usa uma pasta que já está no dispositivo. **Mais opções** mantém a pasta Mirror e a pasta com o nome da origem na raiz.
+- **Escolher pasta existente…** usa uma pasta que já está no dispositivo. **Outros locais** mantém a pasta Mirror e a pasta com o nome da origem na raiz.
 
 Confirme **Iniciar espelhamento** para autorizar a associação.
 
@@ -52,7 +53,7 @@ O caminho final de cada cópia, o tamanho estimado e o espaço livre aparecem an
 Depois de confirmar o destino da associação, a primeira cópia começa sozinha; o tempo depende do volume de dados. Depois disso, só as alterações são
 copiadas, em poucos segundos.
 
-Em **Pastas**, cada associação mostra a origem no Mac e o destino no dispositivo. Expanda **Caminhos completos** para consultar ou copiar os caminhos. Os botões permitem pausar, retomar ou autorizar; o menu **⋯** mantém as demais ações.
+Em **Pastas**, cada associação mostra a origem no Mac e o destino no dispositivo. Abra **Detalhes › Caminhos completos** para consultar ou copiar os caminhos. Os botões permitem pausar, retomar ou autorizar; o menu **⋯** mantém as demais ações.
 
 **Mudar o destino depois:** menu da pasta (**⋯**) › **Alterar destino…**.
 
@@ -63,8 +64,10 @@ Em **Pastas**, cada associação mostra a origem no Mac e o destino no dispositi
 
 **Pasta padrão:** em **Dispositivos › Destino para novas pastas**, escolha onde as novas cópias são criadas.
 
+**Remover a seleção:** na aba **Dispositivos**, clique em **Remover seleção…** no menu **⋯** do disco atual. Você pode ficar sem destino. As origens configuradas e as cópias existentes são mantidas.
+
 **Trocar de dispositivo:** conectar um SSD, HD ou pen-drive não faz o Mirror usá-lo. Só o dispositivo
-escolhido em **Dispositivos › Escolher dispositivo…** é usado. Mesmo depois de escolhido, nenhuma pasta é
+escolhido em **Dispositivos › Trocar dispositivo…** é usado. Mesmo depois de escolhido, nenhuma pasta é
 copiada para ele automaticamente: cada uma aparece como **Aguardando autorização** até você clicar em
 **Autorizar…** e escolher onde a cópia fica. Ao voltar para um dispositivo usado antes, as pastas
 autorizadas nele retomam os mesmos lugares.
@@ -119,6 +122,8 @@ Para revê-las: **Ajustes do Sistema › Privacidade e Segurança › Arquivos e
 A **Visão geral** mostra separadamente a **última sincronização concluída** e se o dispositivo está
 **conectado** agora. O Mirror só mostra **Tudo sincronizado** depois de conferir. Com o dispositivo
 ausente, ele nunca afirma isso.
+
+Na **Visão geral**, expanda **Detalhes da transferência** para ver o arquivo atual e o total já copiado. Abra **Itens pendentes** para consultar a causa e as ações disponíveis. **Dados técnicos** reúne caminho relativo, código e número de tentativas.
 
 ## 7. Ejetar o dispositivo com segurança
 

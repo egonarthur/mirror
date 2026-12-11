@@ -13,14 +13,16 @@ struct MenuBarView: View {
                 SnapshotStatusSymbol(snapshot: snap, size: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Presentation.statusTitle(snap)).font(.headline)
-                    Text(Presentation.statusMessage(snap)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let subtitle = Presentation.statusSubtitle(snap) {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
 
-            if let p = snap.progress {
+            if !model.serviceUnresponsive, let p = snap.progress {
                 VStack(alignment: .leading, spacing: 4) {
-                    if let item = p.currentItem { Text(item).font(.caption).lineLimit(1).truncationMode(.middle) }
-                    if let f = p.currentItemFraction { ProgressView(value: f).controlSize(.small) }
+                    if let f = p.currentItemFraction { ProgressView("Arquivo atual", value: f).controlSize(.small) }
                     else { ProgressView().progressViewStyle(.linear).controlSize(.small) }
                 }
             }
@@ -30,9 +32,9 @@ struct MenuBarView: View {
             if Presentation.setupStep(snap) == nil {
                 VStack(alignment: .leading, spacing: 6) {
                     info("externaldrive", deviceLine(snap))
-                    info("clock", "Última passada: \(Fmt.relative(snap.lastSuccessfulSync).lowercased())")
-                    if snap.pendingOperations > 0 { info("tray", "\(snap.pendingOperations) \(snap.pendingOperations == 1 ? "operação pendente" : "operações pendentes")") }
-                    if !model.activeIssues.isEmpty { info("exclamationmark.triangle", "\(model.activeIssues.count) \(model.activeIssues.count == 1 ? "item precisa" : "itens precisam") de atenção", tint: .orange) }
+                    if !snap.issues.isEmpty {
+                        info("tray", snap.issues.count == 1 ? "1 item pendente" : "\(snap.issues.count) itens pendentes")
+                    }
                 }
             } else {
                 MenuButton(title: Presentation.setupStep(snap) == .source ? "Adicionar pasta de origem…" : "Selecionar dispositivo…",
@@ -58,16 +60,11 @@ struct MenuBarView: View {
                     .disabled(snap.device == nil || snap.folders.isEmpty)
                 Divider().padding(.vertical, 4)
                 MenuButton(title: "Encerrar o Mirror", symbol: "power") { NSApp.terminate(nil) }
-                Text(Presentation.setupStep(snap) == nil
-                     ? "Fechar a janela mantém o espelhamento ativo. Encerrar interrompe-o."
-                     : "Conclua a configuração pela janela do Mirror.")
-                    .font(.caption2).foregroundStyle(.tertiary).padding(.horizontal, 8)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+
             }
         }
-        .padding(14)
-        .frame(width: 300)
+        .padding(16)
+        .frame(width: 312)
     }
 
     private func deviceLine(_ snap: StatusSnapshot) -> String {

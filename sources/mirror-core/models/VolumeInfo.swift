@@ -12,6 +12,7 @@ public struct VolumeInfo: Sendable, Hashable, Identifiable {
     public var fileSystemType: String
     /// Human description ("APFS", "ExFAT", "MS-DOS (FAT32)").
     public var fileSystemDescription: String
+    public var isDiskImage: Bool = false
     public var isReadOnly: Bool
     public var isInternal: Bool
     public var isRemovable: Bool
@@ -36,7 +37,6 @@ public struct VolumeInfo: Sendable, Hashable, Identifiable {
     }
 
     public var usedCapacity: Int64 { max(0, totalCapacity - availableCapacity) }
-    public var usedFraction: Double { totalCapacity > 0 ? Double(usedCapacity) / Double(totalCapacity) : 0 }
 
     public var capabilities: FileSystemCapabilities { FileSystemCapabilities(type: fileSystemType, caseSensitive: isCaseSensitive) }
 }

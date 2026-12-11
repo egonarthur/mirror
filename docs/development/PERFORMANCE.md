@@ -43,7 +43,7 @@ variação entre execuções é de ~10%.
   dados do usuário não foi usado).
 - A barreira foi mantida deliberadamente: sem ela, uma queda de energia ou remoção física poderia
   deixar um arquivo com nome, tamanho e data corretos e conteúdo não gravado, que a comparação por
-  tamanho+data nunca recopiaria (ver AUDIT.md, riscos residuais).
+  tamanho+data nunca recopiaria.
 - **Operação contínua** (após a primeira cópia) é rápida: verificar 100 mil arquivos sem mudanças levou
   5,9 s; atualizar 1% deles (1.000 arquivos) levou 22,9 s.
 - Arquivos grandes: 162 MB/s para a imagem de disco, com memória constante (cópia em blocos pelo
@@ -163,3 +163,10 @@ A identidade do dispositivo passou a ser conferida antes de cada substituição,
 
 Os benchmarks completos não foram repetidos.
 
+
+## 1.3.1 — atualizações com a janela fechada
+
+Em imagens APFS descartáveis, `MIRROR_BENCH=1 scripts/test.sh --disk --filter interfaceCost`
+mediu 1,9 estados publicados por segundo com a interface visível e 0,5 com a janela fechada.
+O teste passou no limite de menos de uma atualização por segundo com a janela fechada.
+A medição é do serviço em teste durante uma primeira cópia, sem a interface SwiftUI em execução.

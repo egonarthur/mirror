@@ -53,7 +53,7 @@ extension OverallStatus {
         switch self {
         case .synced: return .green
         case .initialCopy, .syncing, .preparing: return .accentColor
-        case .waitingFile, .partial: return .orange
+        case .waitingFile, .partial: return .secondary
         case .waitingDevice, .paused, .noFolders, .notConfigured: return .secondary
         case .attention: return .orange
         case .critical: return .red
@@ -66,7 +66,7 @@ extension FolderStatus {
         switch self {
         case .synced: return .green
         case .syncing, .initialCopy, .pending: return .accentColor
-        case .waitingFile, .partial: return .orange
+        case .waitingFile, .partial: return .secondary
         case .waitingDevice, .paused: return .secondary
         case .sourceUnavailable, .needsConfirmation, .attention, .awaitingAuthorization: return .orange
         }
@@ -124,10 +124,10 @@ struct CapacityBar: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
-                    Capsule().fill(tint.gradient).frame(width: max(4, geo.size.width * fraction))
+                    Capsule().fill(tint).frame(width: geo.size.width * fraction)
                 }
             }
-            .frame(height: 8)
+            .frame(height: 5)
             .animation(.easeOut(duration: 0.4), value: fraction)
             HStack {
                 Text("\(Fmt.bytes(used)) usados")
@@ -190,24 +190,6 @@ struct StorageBar: View {
     }
 }
 
-/// Rounded container used across screens.
-struct Card<Content: View>: View {
-    var title: String?
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let title {
-                Text(title).font(.headline)
-            }
-            content
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-}
-
 /// Banner for something that needs the user's decision.
 struct AttentionBanner<Actions: View>: View {
     var symbol: String = "exclamationmark.triangle.fill"
@@ -242,27 +224,5 @@ enum Finder {
     }
     static func open(_ path: String) {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
-    }
-}
-
-/// Short readable association. Full paths remain available in the folder disclosure.
-struct FolderRoute: View {
-    var folder: FolderSnapshot
-    var device: DeviceSnapshot?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label("\((folder.sourcePath as NSString).lastPathComponent) · Mac", systemImage: "laptopcomputer")
-                .foregroundStyle(.primary)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "arrow.turn.down.right").foregroundStyle(.tertiary)
-                Text(device == nil ? "Destino a definir" : Presentation.destinationLabel(folder, volumePath: device?.volume?.path))
-                    .lineLimit(2).truncationMode(.middle)
-                if folder.destinationPath != nil {
-                    Text("· " + (device?.volume?.name ?? device?.name ?? "Dispositivo"))
-                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                }
-            }.foregroundStyle(device == nil ? Color.secondary : folder.destinationPath == nil ? Color.orange : Color.secondary)
-        }.font(.callout).accessibilityElement(children: .combine)
     }
 }

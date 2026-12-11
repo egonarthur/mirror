@@ -3,7 +3,7 @@ import MirrorCore
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var launchAtLogin = LoginItem.isEnabled
+    @State private var launchAtLogin = false
     @State private var loginError: String?
     @State private var notifications = true
     @State private var appearance: Preferences.Appearance = .system
@@ -14,19 +14,23 @@ struct SettingsView: View {
     @State private var loaded = false
 
     var body: some View {
-        Form {
+        VStack(spacing: 12) {
+            WorkspaceHeading(title: "Ajustes")
+                .padding(.horizontal, WorkspaceLayout.inset)
+                .padding(.top, WorkspaceLayout.top)
+            Form {
             Section("Geral") {
                 Toggle("Abrir o Mirror ao iniciar a sessão", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, v in
-                        guard loaded, v != LoginItem.isEnabled else { return }
+                        guard loaded, model.service != nil, v != LoginItem.isEnabled else { return }
                         loginError = LoginItem.set(v)
                         launchAtLogin = LoginItem.isEnabled
                     }
-                if LoginItem.requiresApproval {
+                if model.service != nil && LoginItem.requiresApproval {
                     Text("Aprove o Mirror em Ajustes do Sistema › Geral › Itens de Início.").font(.caption).foregroundStyle(.orange)
                 }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
-                Toggle("Notificar quando algo precisar da minha atenção", isOn: $notifications)
+                Toggle("Notificar quando houver algo a resolver", isOn: $notifications)
                     .onChange(of: notifications) { _, v in model.preferences.notificationsEnabled = v }
                 Picker("Aparência", selection: $appearance) {
                     Text("Automática").tag(Preferences.Appearance.system)
@@ -75,13 +79,14 @@ struct SettingsView: View {
                 }
                 DisclosureGroup("Sobre o Mirror") {
                     LabeledContent("Versão", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "desenvolvimento")
-                    Text("Espelhamento local, sem contas ou coleta de dados. Seus originais ficam no Mac e as cópias são arquivos comuns no dispositivo.")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Ajustes")
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: WorkspaceLayout.width, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
         .onAppear {
             let p = model.preferences
             notifications = p.notificationsEnabled
@@ -89,7 +94,7 @@ struct SettingsView: View {
             interval = p.reconcileIntervalMinutes
             retention = p.activityRetentionDays
             weeklyAudit = p.weeklyAudit
-            launchAtLogin = LoginItem.isEnabled
+            launchAtLogin = model.service != nil && LoginItem.isEnabled
             policy = model.service?.massDeletionPolicy() ?? .default
             DispatchQueue.main.async { loaded = true }
         }

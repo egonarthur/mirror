@@ -1,5 +1,50 @@
 # Changelog
 
+Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
+
+## 1.3.5 — 2026-12-11 (limpeza)
+
+Sem mudança de comportamento.
+
+- Código sem uso removido: sete membros do motor que nada chamava, dois componentes de interface e uma pasta vazia.
+- A tradução da escolha de local da cópia para o destino planejado pelo motor existia duplicada nas duas telas de destino. Agora fica num único lugar (`DestinationOption`, no módulo de apresentação), coberta por testes novos.
+- Documentação enxuta: README reescrito; relatórios de versões antigas e o roteiro de etapas concluídas removidos (continuam no histórico do Git); a decisão sobre o espelho direto na raiz entrou na arquitetura (D27); medições de desempenho em `docs/development/PERFORMANCE.md`.
+
+## 1.3.4 — 2026-12-11
+
+- Estado atual em destaque com detalhes de transferência, armazenamento e pendências recolhidos.
+- Caminhos e dados técnicos sob demanda. Ações secundárias de dispositivo no menu e notificações agrupadas, sem som.
+
+## 1.3.3 — 2026-12-11
+
+- A etapa Destino aparece na janela principal, com as opções de pasta nova, raiz e pasta existente.
+
+## 1.3.2 — 2026-12-11
+
+- Clicar novamente em um dispositivo marcado desmarca a escolha e desabilita **Continuar**. Se ele ficar indisponível antes da confirmação, é preciso selecioná-lo novamente.
+
+## 1.3.1 — 2026-12-11
+
+- As ações principais da configuração têm contraste explícito nos modos claro e escuro, inclusive quando desabilitadas.
+- A interface deixa de exibir o progresso anterior quando o serviço para de responder e aguarda um estado atualizado.
+
+## 1.3.0 — 2026-12-11
+
+- Identidade visual clara e escura com barra lateral, indicador central de sincronização e histórico agrupado por data.
+- Configuração em três etapas. A lista mostra capacidade, uso e disponibilidade. Selecionar um dispositivo habilita **Continuar**, seguido pela confirmação de uso.
+- Imagens de disco e volumes somente leitura ficam em uma seção separada. Os caminhos completos continuam disponíveis nos detalhes de cada pasta.
+
+## 1.2.5 — 2026-12-11
+
+- A aba Dispositivos apresenta a seleção diretamente na lista, alinhada ao título. Os estados vazios de Pastas e Atividade seguem a mesma margem.
+
+## 1.2.4 — 2026-12-11
+
+- A aba Dispositivos mostra as ações de trocar o destino e remover a seleção junto ao dispositivo atual, inclusive quando está desconectado.
+- O instalador abre com uma janela própria no Finder, com os ícones do Mirror e de Aplicativos alinhados a uma seta.
+- Cabeçalhos e margens mais consistentes nas cinco abas, com navegação mais compacta e conteúdo alinhado à esquerda.
+- Listas mais enxutas e formulários de destino mais curtos, com ações fixas no rodapé.
+
 ## 1.2.3 — 2026-12-11 (interface mais simples)
 
 Somente interface. Motor, formato de configuração e proteções inalterados.

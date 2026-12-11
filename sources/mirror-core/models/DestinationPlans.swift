@@ -55,10 +55,6 @@ public struct DestinationPlan: Sendable, Hashable, Identifiable {
         self.suggestion = suggestion
     }
 
-    /// Can be used without further questions.
-    public var isReady: Bool {
-        switch state { case .willCreate, .empty: return true; default: return false }
-    }
     /// Can be used only with the user's explicit consent.
     public var needsConsent: Bool {
         switch state { case .previousCopy, .occupied: return true; default: return false }

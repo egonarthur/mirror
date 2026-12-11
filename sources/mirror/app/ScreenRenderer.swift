@@ -23,6 +23,7 @@ enum ScreenRenderer {
             if args.contains("--render-benchmark") && !["overview-synced", "folders", "activity", "settings"].contains(name) { continue }
             let model = AppModel(fixedSnapshot: snap)
             model.section = section
+            model.serviceUnresponsive = name == "service-unresponsive"
             model.previewActivities = name == "activity-empty" ? [] : previewActivities(snapshot: snap)
             render(RootView().environment(model).frame(width: 980, height: 680), size: NSSize(width: 980, height: 680), to: "\(dir)/\(name)\(suffix).png")
         }
@@ -31,6 +32,7 @@ enum ScreenRenderer {
             if let requestedSample, name != requestedSample { continue }
             let model = AppModel(fixedSnapshot: snap)
             model.section = section
+            model.serviceUnresponsive = name == "service-unresponsive"
             model.previewActivities = name == "activity-empty" ? [] : previewActivities(snapshot: snap)
             render(RootView().environment(model).frame(width: 760, height: 520), size: NSSize(width: 760, height: 520), to: "\(dir)/\(name)-compact\(suffix).png")
         }
@@ -121,22 +123,31 @@ enum ScreenRenderer {
             ("add-no-space", SheetPreview(option: .root, plans: [plan("Projetos", .willCreate)],
                                           estimate: SourceEstimate(files: 96_120, bytes: 700_000_000_000, complete: false))),
         ]
+        var addSnapshot = snap
+        addSnapshot.folders = []
+        addSnapshot.overall = .noFolders
+        addSnapshot.progress = nil
         for (name, preview) in adds {
-            let model = AppModel(fixedSnapshot: snap)
-            render(AddFoldersSheet(request: request, preview: preview).environment(model), size: NSSize(width: 520, height: 640),
-                   to: "\(dir)/\(name)\(suffix).png")
+            let model = AppModel(fixedSnapshot: addSnapshot)
+            model.addRequest = request
+            render(RootView(destinationPreview: preview).environment(model).frame(width: 980, height: 680),
+                   size: NSSize(width: 980, height: 680), to: "\(dir)/\(name)\(suffix).png")
+            if name == "add-new-folder" || name == "add-flat-root" {
+                render(RootView(destinationPreview: preview).environment(model).frame(width: 760, height: 520),
+                       size: NSSize(width: 760, height: 520), to: "\(dir)/\(name)-compact\(suffix).png")
+            }
         }
         let folder = snap.folders[1]
         let change = DestinationChangePlan(plan: plan("Backup Mac/Projetos", .willCreate), oldDisplayPath: vol + "/Mirror/Projetos",
                                            canReuseCopy: true, sourceBytes: 18_500_000_000, freeBytes: 388_000_000_000)
         render(ChangeDestinationSheet(folder: folder, preview: SheetPreview(option: .custom("Backup Mac"), change: change))
-                .environment(AppModel(fixedSnapshot: snap)), size: NSSize(width: 540, height: 600), to: "\(dir)/change-destination\(suffix).png")
+                .environment(AppModel(fixedSnapshot: snap)), size: NSSize(width: 540, height: 540), to: "\(dir)/change-destination\(suffix).png")
         var pending = folder
         pending.status = .awaitingAuthorization
         let authorize = DestinationChangePlan(plan: plan("Mirror/Projetos", .willCreate), oldDisplayPath: "", canReuseCopy: false,
                                               sourceBytes: 18_500_000_000, freeBytes: 388_000_000_000)
         render(ChangeDestinationSheet(folder: pending, preview: SheetPreview(option: .mirror, change: authorize))
-                .environment(AppModel(fixedSnapshot: snap)), size: NSSize(width: 540, height: 600), to: "\(dir)/authorize-device\(suffix).png")
+                .environment(AppModel(fixedSnapshot: snap)), size: NSSize(width: 540, height: 540), to: "\(dir)/authorize-device\(suffix).png")
 
         // Overview and folders: custom destinations, a first copy in progress, a folder awaiting authorization,
         // a replaced destination.
@@ -202,6 +213,9 @@ enum ScreenRenderer {
         synced.device?.storage?.pendingEstimate = 0
         synced.overall = .synced; synced.message = "Seus arquivos estão espelhados no dispositivo."; synced.progress = nil; synced.issues = []; synced.pendingOperations = 0
         synced.folders = folders.map { var f = $0; f.status = .synced; f.statusDetail = nil; return f }
+        var unresponsive = syncing
+        unresponsive.overall = .attention
+        unresponsive.message = "O Mirror não está respondendo. O estado exibido pode estar desatualizado."
         var waiting = synced
         waiting.overall = .waitingDevice; waiting.message = "Dispositivo desconectado. A sincronização será retomada automaticamente."
         waiting.device?.isConnected = false
@@ -210,6 +224,14 @@ enum ScreenRenderer {
         empty.overall = .notConfigured; empty.message = "Escolha um dispositivo externo para começar."
         var connectedSetup = empty
         connectedSetup.availableVolumes = [vol, secondVolume]
+        var readOnly = secondVolume
+        readOnly.name = "Instalador"
+        readOnly.path = "/Volumes/Instalador"
+        readOnly.isReadOnly = true
+        readOnly.isDiskImage = true
+        var unselected = empty
+        unselected.availableVolumes = [readOnly, vol]
+        connectedSetup.availableVolumes = [vol, secondVolume, readOnly]
         var sourceAdded = empty
         var source = folders[0]
         source.status = .waitingDevice; source.destinationPath = nil; source.fileCount = 0; source.totalBytes = 0
@@ -267,7 +289,7 @@ enum ScreenRenderer {
         preparing.folders[0].status = .pending
         var multiple = syncing
         multiple.availableVolumes.append(secondVolume)
-        return [("setup-connected", connectedSetup, .overview), ("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
+        return [("setup-connected", connectedSetup, .overview), ("service-unresponsive", unresponsive, .overview), ("devices-unselected", unselected, .devices), ("devices-empty", empty, .devices), ("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
                 ("reconnected", preparing, .overview), ("folders-empty", noFolders, .folders), ("activity-empty", synced, .activity), ("attention", attention, .overview), ("multiple-devices", multiple, .devices), ("first-use", empty, .overview), ("no-folders", noFolders, .overview), ("paused", paused, .overview),
                 ("ejected", ejected, .devices), ("long-names", longNames, .folders), ("no-space", full, .overview), ("overview-syncing", syncing, .overview), ("overview-synced", synced, .overview), ("overview-waiting", waiting, .overview),
                 ("devices", syncing, .devices), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]

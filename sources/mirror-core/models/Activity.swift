@@ -33,9 +33,6 @@ public enum ActivityKind: String, Sendable, Codable, CaseIterable {
         case .info: return "Informação"
         }
     }
-
-    /// Groups for the operation-type filter.
-    public static let fileOperations: [ActivityKind] = [.copied, .updated, .deleted, .moved, .renamed, .dirCreated, .dirDeleted, .metadata]
 }
 
 public enum ActivityResult: String, Sendable, Codable, CaseIterable {

@@ -8,25 +8,31 @@ struct OverviewView: View {
     var body: some View {
         let snap = model.snapshot
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: WorkspaceLayout.section) {
                 if let step = Presentation.setupStep(snap), !model.serviceUnresponsive {
                     SetupIntroduction(step: step)
+                } else if !model.serviceUnresponsive {
+                    StatusHeader(snapshot: snap, detail: headerDetail(snap))
                 } else {
-                    StatusHeader(snapshot: snap, detail: headerDetail(snap)).padding(.top, 12)
+                    WorkspaceHeading(title: "Visão geral")
                 }
                 if model.serviceUnresponsive || snap.startupWarning != nil
                     || snap.device?.problem == .markerMissing || snap.folders.contains(where: { $0.heldDeletion != nil || $0.sourceReplaced || $0.destinationReplaced || $0.status == .awaitingAuthorization }) {
                     DecisionsSection()
                 }
                 // What needs attention comes before everything else that is merely informative.
-                if !model.activeIssues.isEmpty { IssuesCard(issues: model.activeIssues) }
-                if let progress = snap.progress { ProgressCard(progress: progress) }
+                if !snap.issues.isEmpty {
+                    PendingItems(issues: snap.issues)
+                }
+                if !model.serviceUnresponsive, let progress = snap.progress { ProgressCard(progress: progress) }
                 if snap.device != nil && !snap.folders.isEmpty {
+                    Divider()
                     OverviewSection(title: "Dispositivo", action: "Gerenciar") { model.section = .devices } content: {
-                        DeviceCard()
+                        DeviceCard(compact: true)
                     }
                 }
                 if !snap.folders.isEmpty {
+                    Divider()
                     OverviewSection(title: "Suas pastas", action: "Gerenciar") { model.section = .folders } content: {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(snap.folders.prefix(5)) { folder in
@@ -41,11 +47,8 @@ struct OverviewView: View {
                     }
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 820)
-            .frame(maxWidth: .infinity)
+            .workspaceColumn()
         }
-        .navigationTitle("Visão geral")
         .toolbar {
             ToolbarItemGroup {
                 Button { model.togglePause() } label: {
@@ -67,34 +70,38 @@ private struct SetupIntroduction: View {
 
     var body: some View {
         let choosingSource = step == .source
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 20) {
             SetupSteps(current: choosingSource ? 2 : 1)
-            Image(systemName: choosingSource ? "folder.badge.plus" : "externaldrive.badge.plus")
-                .font(.system(size: 38, weight: .light)).foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(Presentation.statusTitle(model.snapshot)).font(.title.weight(.semibold))
-                Text(Presentation.statusMessage(model.snapshot)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(choosingSource ? "Escolha a pasta de origem" : "Escolha o dispositivo")
+                .font(.largeTitle.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
             if choosingSource {
-                if let device = model.snapshot.device { Label(device.volume?.name ?? device.name, systemImage: "checkmark.circle").font(.callout).foregroundStyle(.secondary) }
-                Button("Adicionar pasta de origem…") { model.beginAddFolders() }.controlSize(.large)
-                Text("Na próxima etapa, escolha uma pasta nova ou a raiz do dispositivo.").font(.caption).foregroundStyle(.secondary)
+                if let device = model.snapshot.device {
+                    Label(device.volume?.name ?? device.name, systemImage: "externaldrive.badge.checkmark")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(MirrorPalette.brand)
+                }
+                Button("Escolher pasta…") { model.beginAddFolders() }
+                    .buttonStyle(MirrorPrimaryButtonStyle())
+                    .controlSize(.large)
             } else {
                 DeviceSelectionList()
             }
-        }.padding(.vertical, 16)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 /// Last sync and queued work, shown once under the status instead of as separate metrics.
 private func headerDetail(_ snap: StatusSnapshot) -> String? {
     guard snap.device != nil, !snap.folders.isEmpty else { return nil }
-    var parts = ["Última sincronização: " + Fmt.relative(snap.lastSuccessfulSync).lowercased()]
+    var parts: [String] = []
+    if let lastSync = snap.lastSuccessfulSync {
+        parts.append("Última sincronização: " + Fmt.relative(lastSync).lowercased())
+    }
     if snap.pendingOperations > 0 {
         parts.append("\(Fmt.count(snap.pendingOperations)) \(snap.pendingOperations == 1 ? "alteração" : "alterações") na fila")
     }
-    return parts.joined(separator: " · ")
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }
 
 /// Titled block with one navigation link, used for the device and the folders.
@@ -144,21 +151,35 @@ private struct StatusHeader: View {
     var snapshot: StatusSnapshot
     var detail: String?
     var body: some View {
-        HStack(spacing: 16) {
-            StatusSymbol(status: snapshot.overall, size: 34)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(snapshot.title)
-                    .font(.title.weight(.semibold))
-                    .contentTransition(.opacity)
-                Text(snapshot.message)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let detail {
-                    Text(detail).font(.caption).foregroundStyle(.tertiary).monospacedDigit().padding(.top, 2)
+        VStack(spacing: 10) {
+            Group {
+                if snapshot.overall == .synced {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 25, weight: .medium))
+                        .foregroundStyle(snapshot.overall.tint)
+                } else {
+                    StatusSymbol(status: snapshot.overall, size: 26)
                 }
             }
-            Spacer()
+                .frame(width: 54, height: 54)
+                .background(snapshot.overall.tint.opacity(0.10), in: Circle())
+                .accessibilityHidden(true)
+            Text(Presentation.statusTitle(snapshot))
+                .font(.largeTitle.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .contentTransition(.opacity)
+            if let subtitle = Presentation.statusSubtitle(snapshot) {
+                Text(subtitle)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let detail {
+                Text(detail).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            }
         }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
 }
@@ -170,47 +191,72 @@ private struct DecisionsSection: View {
 
     var body: some View {
         let snap = model.snapshot
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             if model.serviceUnresponsive {
                 AttentionBanner(title: "O Mirror não está respondendo",
-                                message: "O estado exibido pode estar desatualizado. Isso costuma indicar um dispositivo travado. Se persistir, desconecte o dispositivo com segurança ou feche e abra o Mirror.") { EmptyView() }
+                                message: "O estado pode estar desatualizado. Se persistir, feche e abra o Mirror.") { EmptyView() }
             }
             if let warning = snap.startupWarning {
                 AttentionBanner(symbol: "info.circle.fill", title: "Aviso", message: warning, tint: .secondary) { EmptyView() }
             }
             if snap.device?.problem == .markerMissing {
                 AttentionBanner(title: "Pasta do espelho não encontrada",
-                                message: "O dispositivo foi reconhecido, mas a pasta \"Mirror\" não existe mais nele. Nada foi apagado no Mac. Deseja criá-la novamente e copiar tudo?") {
-                    Button("Criar novamente") { model.recreateMirror() }.buttonStyle(.bordered)
+                                message: "Recrie a pasta para voltar a copiar.") {
+                    Button("Recriar pasta") { model.recreateMirror() }.buttonStyle(.bordered)
                 }
             }
-            ForEach(snap.folders.filter { $0.heldDeletion != nil }) { f in
-                AttentionBanner(title: "Confirme as exclusões em \(f.name)",
-                                message: "\(Fmt.count(f.heldDeletion!.count)) itens deixariam de existir no espelho, uma quantidade fora do comum. Isso acontece quando muitos arquivos são apagados ou movidos para fora da pasta. Exemplos: \(f.heldDeletion!.examples.prefix(3).joined(separator: ", ")).") {
-                    Button("Confirmar exclusões", role: .destructive) { model.confirmDeletions(f.id) }
-                    Button("Manter cópias e pausar") { model.keepCopies(f.id) }
+            ForEach(snap.folders) { folder in
+                if let held = folder.heldDeletion {
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("A próxima cópia removeria \(Fmt.count(held.count)) itens do espelho.")
+                            if !held.examples.isEmpty {
+                                Text(held.examples.prefix(3).joined(separator: ", ")).foregroundStyle(.secondary)
+                            }
+                            HStack {
+                                Button("Manter cópias e pausar") { model.keepCopies(folder.id) }
+                                Button("Confirmar exclusões", role: .destructive) { model.confirmDeletions(folder.id) }
+                            }
+                        }
+                        .font(.callout)
+                        .padding(.vertical, 8)
+                    } label: {
+                        Label("Revisar exclusões em \(folder.name)", systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                    }
+                }
+                if folder.destinationReplaced {
+                    DisclosureGroup("Revisar destino de \(folder.name)") {
+                        Text("A pasta de destino foi substituída. As cópias estão protegidas.")
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Button("Alterar destino…") { model.changingDestination = folder }
+                            Button("Usar esta pasta mesmo assim…") { replacedToConfirm = folder }
+                        }
+                        .padding(.top, 4)
+                    }
+                }
+                if folder.sourceReplaced {
+                    DisclosureGroup("Revisar origem de \(folder.name)") {
+                        Text("A pasta de origem foi substituída.")
+                            .foregroundStyle(.secondary)
+                        Text(Fmt.path(folder.sourcePath)).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        Button("Usar esta pasta") { model.confirmSource(folder.id) }
+                    }
                 }
             }
             let awaiting = snap.folders.filter { $0.status == .awaitingAuthorization }
             if !awaiting.isEmpty {
-                AttentionBanner(symbol: "lock.circle", title: "Autorize as pastas em \(snap.device?.volume?.name ?? snap.device?.name ?? "este dispositivo")",
-                                message: "\(awaiting.map(\.name).joined(separator: ", ")) ainda não \(awaiting.count == 1 ? "foi autorizada" : "foram autorizadas") neste dispositivo. Nada é copiado para ele até você escolher onde cada cópia fica.") {
-                    ForEach(awaiting.prefix(3)) { f in
-                        Button("Autorizar \(f.name)…") { model.changingDestination = f }
+                DisclosureGroup(awaiting.count == 1 ? "1 pasta aguarda autorização" : "\(awaiting.count) pastas aguardam autorização") {
+                    ForEach(awaiting) { folder in
+                        HStack {
+                            Text(folder.name).lineLimit(1)
+                            Spacer()
+                            Button("Autorizar…") { model.changingDestination = folder }
+                                .disabled(snap.device?.isConnected != true)
+                        }
+                        .padding(.vertical, 3)
                     }
-                }
-            }
-            ForEach(snap.folders.filter(\.destinationReplaced)) { f in
-                AttentionBanner(title: "A pasta de destino de \(f.name) mudou",
-                                message: "\(f.destinationPath ?? "A pasta de destino") contém arquivos que não foram copiados pelo Mirror: ela foi substituída ou apagada e recriada fora do app. Por segurança, nada foi alterado nela.") {
-                    Button("Usar esta pasta mesmo assim…") { replacedToConfirm = f }
-                    Button("Alterar destino…") { model.changingDestination = f }
-                }
-            }
-            ForEach(snap.folders.filter(\.sourceReplaced)) { f in
-                AttentionBanner(title: "A pasta \(f.name) foi substituída",
-                                message: "Existe agora outra pasta em \(Fmt.path(f.sourcePath)). Por segurança, nada foi sincronizado. Se esta é a pasta certa, confirme.") {
-                    Button("Usar esta pasta") { model.confirmSource(f.id) }
                 }
             }
         }
@@ -230,26 +276,24 @@ private struct DecisionsSection: View {
 private struct ProgressCard: View {
     var progress: ProgressSnapshot
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(phaseTitle).font(.headline)
-                    Spacer()
+        VStack(alignment: .leading, spacing: 8) {
+            if let fraction = progress.currentItemFraction {
+                ProgressView("Arquivo atual", value: fraction)
+            } else {
+                ProgressView(phaseTitle).progressViewStyle(.linear)
+            }
+            DisclosureGroup("Detalhes da transferência") {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let item = progress.currentItem { Text(item).lineLimit(2) }
                     if progress.itemsDone > 0 {
                         Text("\(Fmt.count(progress.itemsDone)) itens · \(Fmt.bytes(progress.bytesDone))")
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
+                    if let folder = progress.folderName { Text(folder) }
                 }
-                if let item = progress.currentItem {
-                    Text(item).font(.callout).lineLimit(1).truncationMode(.middle)
-                }
-                if let f = progress.currentItemFraction {
-                    ProgressView(value: f)
-                    Text("Arquivo atual · \(Int(min(1, max(0, f)) * 100))% copiado").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    ProgressView().progressViewStyle(.linear)
-                }
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
             }
+            .font(.callout)
         }
     }
 
@@ -268,6 +312,8 @@ private struct ProgressCard: View {
 
 struct DeviceCard: View {
     @Environment(AppModel.self) private var model
+    var compact = false
+
     var body: some View {
         if let device = model.snapshot.device {
             VStack(alignment: .leading, spacing: 14) {
@@ -281,53 +327,82 @@ struct DeviceCard: View {
                         Text(subtitle(device)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(Presentation.connectionLabel(model.snapshot))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(device.isConnected ? .green : .secondary)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background((device.isConnected ? Color.green : Color.secondary).opacity(0.12), in: Capsule())
-                }
-                if let s = device.storage, device.isConnected {
-                    StorageBar(storage: s)
-                } else if let v = device.volume, device.isConnected {
-                    CapacityBar(used: v.usedCapacity, total: v.totalCapacity)
-                }
-                if let v = device.volume, device.isConnected {
-                    if let note = v.capabilities.limitationNote {
-                        Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                    if !compact || device.problem != nil {
+                        Text(Presentation.connectionLabel(model.snapshot))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(device.problem == nil ? Color.secondary : Color.orange)
                     }
                 }
-
+                if device.isConnected {
+                    if compact {
+                        DisclosureGroup("Armazenamento") { storage(device).padding(.top, 6) }
+                            .font(.callout)
+                    } else {
+                        storage(device)
+                    }
+                }
             }
+        }
+    }
+
+    @ViewBuilder private func storage(_ device: DeviceSnapshot) -> some View {
+        if let summary = device.storage {
+            StorageBar(storage: summary)
+        } else if let volume = device.volume {
+            CapacityBar(used: volume.usedCapacity, total: volume.totalCapacity)
         }
     }
 
     private func subtitle(_ d: DeviceSnapshot) -> String {
         guard let v = d.volume else { return "Aguardando conexão" }
-        return [v.fileSystemDescription, Fmt.bytes(v.totalCapacity), v.isReadOnly ? "Somente leitura" : "Leitura e gravação"].joined(separator: " · ")
+        return [Fmt.bytes(v.totalCapacity), v.isReadOnly ? "Somente leitura" : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
-private struct IssuesCard: View {
+struct PendingItems: View {
     @Environment(AppModel.self) private var model
     var issues: [MirrorCore.Issue]
+
     var body: some View {
-        Card(title: "Precisam da sua atenção") {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(issues.prefix(5)) { issue in
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).symbolRenderingMode(.hierarchical)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(issue.relativePath.isEmpty ? model.folderName(issue.folderID) : (issue.relativePath as NSString).lastPathComponent)
-                                .font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                            Text(issue.displayMessage).font(.caption).foregroundStyle(.secondary)
+        DisclosureGroup(issues.count == 1 ? "1 item pendente" : "\(issues.count) itens pendentes") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(issues.prefix(100)) { issue in
+                    let folder = model.snapshot.folders.first { $0.id == issue.folderID }
+                    let name = issue.relativePath.isEmpty ? model.folderName(issue.folderID) : (issue.relativePath as NSString).lastPathComponent
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(issue.displayMessage).foregroundStyle(.secondary)
+                            if let retry = issue.nextRetry, retry > Date() {
+                                Text("Nova tentativa \(Fmt.relative(retry).lowercased())").foregroundStyle(.secondary)
+                            }
+                            if let folder {
+                                Button("Mostrar origem no Finder") { Finder.reveal(folder.sourcePath) }
+                                    .buttonStyle(.link)
+                                if issue.nextRetry != nil {
+                                    Button("Tentar novamente") { model.syncNow(folder.id) }
+                                        .buttonStyle(.link)
+                                        .disabled(model.snapshot.device?.isConnected != true || model.snapshot.isPaused
+                                                  || folder.isPaused || folder.status == .awaitingAuthorization)
+                                }
+                            }
+                            DisclosureGroup("Dados técnicos") {
+                                if !issue.relativePath.isEmpty { Text(issue.relativePath).textSelection(.enabled) }
+                                Text("Código \(issue.errno) · \(issue.attempts) tentativas")
+                            }
                         }
+                        .font(.caption)
+                        .padding(.vertical, 4)
+                    } label: {
+                        Label(name, systemImage: issue.needsAttention ? "exclamationmark.triangle" : "clock")
+                            .lineLimit(1)
                     }
                 }
-                if issues.count > 5 {
-                    Button("Ver todos os \(issues.count) itens") { model.section = .folders }.buttonStyle(.link)
+                if issues.count > 100 {
+                    Text("Mais \(issues.count - 100) itens").foregroundStyle(.secondary)
                 }
             }
+            .padding(.vertical, 6)
         }
+        .font(.callout)
     }
 }

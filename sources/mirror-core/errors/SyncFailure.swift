@@ -37,15 +37,6 @@ public enum FailureClass: String, Sendable, Codable, CaseIterable {
         default: return false
         }
     }
-
-    /// Whether an automatic retry makes sense.
-    public var isRetryable: Bool {
-        switch self {
-        case .busy, .transient, .ioError, .unknown: return true
-        case .sourcePermission, .notMaterialized, .incompatible: return false // re-evaluated on each reconciliation
-        case .sourceVanished, .destinationFull, .destinationLost, .destinationReadOnly: return false
-        }
-    }
 }
 
 /// A classified failure of one operation.

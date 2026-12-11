@@ -90,13 +90,23 @@ imagem criada por `hdiutil create -size 2g -fs APFS -volname Teste teste.dmg`.
 | M8 | Pastas protegidas (TCC) | Adicione Documentos/Mesa | macOS pede permissão uma vez; depois funciona |
 | M9 | Longa duração | Deixe rodando ≥ 7 dias com uso normal | RSS estável (ver PERFORMANCE.md), banco dentro da retenção, sem travamentos |
 
-Estado de execução desses procedimentos: ver [../reports/VALIDATION.md](../reports/VALIDATION.md).
+Esses procedimentos exigem hardware real e não são executados pelos testes automáticos. O roteiro completo está em [HOMOLOGACAO.md](HOMOLOGACAO.md).
 
 
-## Interface 1.1.0
+## Interface
 
-`tests/mirror-presentation-tests` verifica comandos condicionados à conexão/pausa/autorização, rótulos de conexão, caminhos curtos com limite de componente, proporções de armazenamento e preservação dos títulos reais de estados incompletos. As 128 declarações de teste anteriores permanecem intactas; o total é 133, incluindo cinco novas declarações de apresentação.
+`tests/mirror-presentation-tests` verifica comandos condicionados à conexão/pausa/autorização, rótulos de conexão, caminhos curtos com limite de componente, proporções de armazenamento, títulos reais de estados incompletos e a tradução de cada opção de local da cópia para o destino que o serviço planeja (`DestinationOption`).
 
 Para renderizar com isolamento: `swift build`, seguido de `.build/debug/Mirror --render-screens <diretorio>`, e novamente com `dark`. O renderizador sai antes da criação do modelo de produção; usa snapshots fixos, preferências temporárias e nenhuma instância do serviço. Só captura suas próprias janelas, posicionadas fora da tela, sem ativar o aplicativo. `--render-benchmark` limita a quatro telas. As capturas não substituem testes de interação, permissões TCC ou hardware.
 
-Evidências e limitações: [INTERFACE-1.1.0](../reports/INTERFACE-1.1.0.md).
+As capturas geradas ficam fora do repositório.
+
+## Seleção de dispositivo na interface
+
+Use o cenário isolado `setup-connected` para revisar a seleção provisória. Com dois volumes elegíveis, o fluxo esperado é:
+
+1. A tela começa com os dois volumes desmarcados e **Continuar** desabilitado.
+2. Clique no primeiro volume e confirme que **Continuar** foi habilitado. Clique novamente e confirme que o botão voltou a ficar desabilitado.
+3. Selecione o primeiro volume e depois o segundo. O segundo deve ser o único marcado.
+4. Remova o segundo volume da lista simulada e restabeleça a lista. A seleção deve continuar vazia.
+5. Selecione um volume, abra a confirmação e cancele. A escolha volta a ficar disponível para revisão e nenhum dispositivo é autorizado.

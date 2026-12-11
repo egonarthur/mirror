@@ -27,26 +27,41 @@ struct FoldersView: View {
         let folders = model.snapshot.folders
         Group {
             if folders.isEmpty {
-                ContentUnavailableView {
-                    Label("Adicione uma pasta de origem", systemImage: "folder.badge.plus")
-                } description: {
-                    Text("Adicione as pastas do Mac que devem ser espelhadas no dispositivo externo.")
-                } actions: {
-                    Button(model.snapshot.device?.isConnected == true ? "Adicionar pasta de origem…" : "Selecionar dispositivo…") { model.beginAddFolders() }
-                        .buttonStyle(.bordered)
-
+                let connected = model.snapshot.device?.isConnected == true
+                ScrollView {
+                    VStack(alignment: .leading, spacing: WorkspaceLayout.section) {
+                        WorkspaceHeading(title: "Pastas")
+                        VStack(alignment: .leading, spacing: 14) {
+                            WorkspaceEmptyState(
+                                title: connected ? "Adicione uma pasta de origem" : "Selecione o dispositivo externo",
+                                symbol: connected ? "folder.badge.plus" : "externaldrive.badge.plus",
+                                message: connected ? "Escolha a pasta do Mac que será espelhada." : "Escolha onde guardar as cópias para depois adicionar as pastas do Mac."
+                            )
+                            Button(connected ? "Adicionar pasta de origem…" : "Selecionar dispositivo…") {
+                                model.beginAddFolders()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .workspaceColumn()
                 }
             } else {
-                List {
-                    ForEach(folders) { folder in
-                        FolderRow(folder: folder, issues: model.snapshot.issues.filter { $0.folderID == folder.id },
-                                  onExclusions: { editingExclusions = folder }, onRemove: { removing = folder })
+                VStack(spacing: 12) {
+                    WorkspaceHeading(title: "Pastas")
+                        .padding(.horizontal, WorkspaceLayout.inset)
+                        .padding(.top, WorkspaceLayout.top)
+                    List {
+                        ForEach(folders) { folder in
+                            FolderRow(folder: folder, issues: model.snapshot.issues.filter { $0.folderID == folder.id },
+                                      onExclusions: { editingExclusions = folder }, onRemove: { removing = folder })
+                                .listRowInsets(WorkspaceLayout.rowInsets)
+                        }
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
-                .listStyle(.inset(alternatesRowBackgrounds: false))
             }
         }
-        .navigationTitle("Pastas")
         .toolbar {
             ToolbarItem {
                 Button { model.beginAddFolders() } label: { Label("Adicionar pastas", systemImage: "plus") }
@@ -73,7 +88,6 @@ private struct FolderRow: View {
     var issues: [MirrorCore.Issue]
     var onExclusions: () -> Void
     var onRemove: () -> Void
-    @State private var expanded = false
     @State private var showDetails = false
     @State private var showFiles = false
 
@@ -82,8 +96,9 @@ private struct FolderRow: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "folder.fill")
                     .font(.title2)
-                    .foregroundStyle(Color.accentColor.gradient)
-                    .frame(width: 30)
+                    .foregroundStyle(MirrorPalette.brand)
+                    .frame(width: 34, height: 34)
+                    .background(MirrorPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(folder.name).font(.headline).lineLimit(1).truncationMode(.middle)
@@ -94,10 +109,8 @@ private struct FolderRow: View {
                             FolderStatusBadge(status: folder.status)
                         }
                     }
-                    Text(route).font(.callout).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
-                    if let detail = folder.statusDetail, folder.status != .synced {
-                        Text(folder.status == .attention && folder.issueCount > 0 ? "\(folder.issueCount) \(folder.issueCount == 1 ? "item precisa" : "itens precisam") de atenção." : detail).font(.caption).foregroundStyle(folder.status.tint)
-                    }
+                    Label(route, systemImage: "arrow.turn.down.right")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
                     Button { withAnimation(.easeOut(duration: 0.15)) { showDetails.toggle() } } label: {
                         Label("Detalhes", systemImage: showDetails ? "chevron.down" : "chevron.right")
                             .font(.caption).contentShape(Rectangle())
@@ -106,9 +119,15 @@ private struct FolderRow: View {
                     .accessibilityValue(showDetails ? "Expandido" : "Recolhido")
                     if showDetails {
                         VStack(alignment: .leading, spacing: 8) {
-                            pathLine("laptopcomputer", Fmt.path(folder.sourcePath))
-                            if let destination = folder.destinationPath { pathLine("externaldrive", destination) }
                             Text(summary).font(.caption).foregroundStyle(.secondary)
+                            if let detail = folder.statusDetail, folder.status != .synced {
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                            DisclosureGroup("Caminhos completos") {
+                                pathLine("laptopcomputer", Fmt.path(folder.sourcePath))
+                                if let destination = folder.destinationPath { pathLine("externaldrive", destination) }
+                            }
+                            .font(.caption)
                             HStack(spacing: 14) {
                                 Button(folder.exclusions.isEmpty ? "Ignorar itens…" : "Itens ignorados (\(folder.exclusions.count))…") { onExclusions() }
                                 Button(showFiles ? "Ocultar arquivos da origem" : "Ver arquivos da origem") { showFiles.toggle() }
@@ -124,29 +143,11 @@ private struct FolderRow: View {
                 actions
             }
             if !issues.isEmpty {
-                DisclosureGroup(isExpanded: $expanded) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(issues.prefix(100)) { issue in
-                            HStack(alignment: .firstTextBaseline) {
-                                Image(systemName: issue.needsAttention ? "exclamationmark.triangle.fill" : "clock")
-                                    .foregroundStyle(issue.needsAttention ? .orange : .secondary)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(issue.relativePath.isEmpty ? folder.name : issue.relativePath)
-                                        .font(.caption.weight(.medium)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                                    Text(issueDetail(issue)).font(.caption2).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        if issues.count > 100 { Text("e mais \(issues.count - 100)…").font(.caption2).foregroundStyle(.secondary) }
-                    }
-                    .padding(.top, 4)
-                } label: {
-                    Text("\(issues.count) \(issues.count == 1 ? "item pendente" : "itens pendentes")").font(.caption)
-                }
-                .padding(.leading, 42)
+                PendingItems(issues: issues)
+                    .padding(.leading, 46)
             }
         }
-        .padding(.vertical, 16)
+        .padding(.vertical, 12)
         .contextMenu { menuItems }
     }
 
@@ -159,12 +160,13 @@ private struct FolderRow: View {
             .textSelection(.enabled)
     }
 
-    /// Where the copy goes and how big it is, in one line.
     private var route: String {
         guard let device = model.snapshot.device else { return "Destino a definir" }
-        var parts = ["→ " + Presentation.destinationLabel(folder, volumePath: device.volume?.path) + " em " + (device.volume?.name ?? device.name)]
-        if folder.initialDone { parts.append("\(Fmt.count(folder.fileCount)) arquivos · \(Fmt.bytes(folder.totalBytes))") }
-        return parts.joined(separator: " · ")
+        let name = device.volume?.name ?? device.name
+        guard folder.destinationPath != nil else { return "Destino a autorizar em \(name)" }
+        if folder.mirrorsVolumeRoot { return "Raiz de \(name)" }
+        let destination = Presentation.destinationLabel(folder, volumePath: device.volume?.path)
+        return "\((destination as NSString).lastPathComponent) em \(name)"
     }
 
     private var summary: String {
@@ -172,13 +174,6 @@ private struct FolderRow: View {
         var parts = ["\(Fmt.count(folder.fileCount)) arquivos", Fmt.bytes(folder.totalBytes)]
         if let d = folder.lastSuccess { parts.append("última passada \(Fmt.relative(d).lowercased())") }
         return parts.joined(separator: " · ")
-    }
-
-    private func issueDetail(_ issue: MirrorCore.Issue) -> String {
-        var s = issue.displayMessage
-        if issue.attempts > 1 { s += " · \(issue.attempts) tentativas" }
-        if let next = issue.nextRetry, next > Date() { s += " · nova tentativa \(Fmt.relative(next).lowercased())" }
-        return s
     }
 
     private var actions: some View {
@@ -267,7 +262,7 @@ private struct ExclusionsEditor: View {
                     .keyboardShortcut(.defaultAction).buttonStyle(.bordered)
             }
         }
-        .padding(20)
+        .padding(WorkspaceLayout.panelInset)
         .frame(width: 520)
         .onAppear { patterns = folder.exclusions }
     }

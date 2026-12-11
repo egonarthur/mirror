@@ -130,13 +130,6 @@ public enum TreeScanner {
         return DirListing(entries: entries, complete: complete, unreadable: unreadable, device: dirDevice)
     }
 
-    /// lstat wrapper.
-    public static func lstatEntry(_ path: String) -> (stat?, Int32) {
-        var st = stat()
-        if lstat(path, &st) == 0 { return (st, 0) }
-        return (nil, errno)
-    }
-
     /// Counts regular files and links below a directory (for deletion impact). Directories not counted.
     public static func countFiles(_ path: String, bigFileThreshold: Int64, collectBig: (String, DirEntry) -> Void,
                                   relativeTo rel: String, cancel: CancellationToken? = nil, progress: JobProgress? = nil) -> Int {

@@ -71,6 +71,23 @@ struct PresentationTests {
         }
     }
 
+    @Test("Espera e espaço insuficiente aparecem uma vez, sem encobrir falhas de identidade")
+    func conciseOperationalStates() {
+        var snap = connected()
+        snap.overall = .waitingFile
+        #expect(Presentation.statusTitle(snap) == "Aguardando o arquivo terminar de ser salvo")
+        #expect(Presentation.statusSubtitle(snap) == nil)
+        snap.overall = .attention
+        snap.spaceExhausted = true
+        #expect(Presentation.statusTitle(snap) == "Espaço insuficiente")
+        #expect(Presentation.statusSubtitle(snap) == nil)
+        snap.device?.problem = .identityUncertain
+        snap.overall = .critical
+        snap.message = "Identidade do dispositivo não confirmada."
+        #expect(Presentation.statusTitle(snap) == snap.title)
+        #expect(Presentation.statusSubtitle(snap) == snap.message)
+    }
+
     @Test("Toda situação incompleta mantém o título real, mesmo com sucesso anterior")
     func honestStates() {
         var snap = connected()
@@ -98,7 +115,7 @@ struct SourceFirstPresentationTests {
         snap.device?.isConnected = true
         #expect(Presentation.setupStep(snap) == .source)
         snap.device?.isConnected = false
-        #expect(!Presentation.statusMessage(snap).contains("desconectado"))
+        #expect(Presentation.statusSubtitle(snap) == nil, "setup guidance shows no disconnection message")
         #expect(snap.overall == .waitingDevice, "presentation does not change the engine state")
         snap.folders = [PresentationTests().folder(status: .waitingDevice)]
         #expect(Presentation.setupStep(snap) == nil)
@@ -118,7 +135,7 @@ struct SourceFirstPresentationTests {
             snap.overall = state; snap.message = "Problema real do serviço"
             #expect(Presentation.setupStep(snap) == nil)
             #expect(Presentation.statusTitle(snap) == snap.title)
-            #expect(Presentation.statusMessage(snap) == snap.message)
+            #expect(Presentation.statusSubtitle(snap) == snap.message)
         }
         snap.overall = .waitingDevice
         snap.device = DeviceSnapshot(name: "Teste", isConnected: false, volume: nil, problem: .identityUncertain, rootPath: nil)

@@ -45,6 +45,7 @@ struct MirrorApp: App {
 }
 
 struct RootView: View {
+    var destinationPreview: SheetPreview? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
 
@@ -67,21 +68,46 @@ struct RootView: View {
                         }
                     }
                     .listStyle(.sidebar)
-                    .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+                    .tint(.gray)
+                    .scrollContentBackground(.hidden)
+                    .background(MirrorPalette.sidebar)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        Label("Mirror", systemImage: "rectangle.on.rectangle")
+                            .font(.headline)
+                            .foregroundStyle(MirrorPalette.brand)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                    }
+                    .navigationSplitViewColumnWidth(min: 176, ideal: 188, max: 224)
                     .safeAreaInset(edge: .bottom) { SidebarStatus().padding(12) }
                 } detail: {
-                    switch model.section {
-                    case .overview: OverviewView()
-                    case .devices: DevicesView()
-                    case .folders: FoldersView()
-                    case .activity: ActivityView()
-                    case .settings: SettingsView()
+                    Group {
+                        if let request = model.addRequest, model.section == request.section {
+                            AddFoldersDestinationView(request: request, preview: destinationPreview)
+                                .id(request.id)
+                        } else {
+                            switch model.section {
+                            case .overview: OverviewView()
+                            case .devices: DevicesView()
+                            case .folders: FoldersView()
+                            case .activity: ActivityView()
+                            case .settings: SettingsView()
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(MirrorPalette.canvas)
                 }
+                .navigationSplitViewStyle(.balanced)
+                .tint(MirrorPalette.accent)
+                .accentColor(MirrorPalette.accent)
             }
         }
         .sheet(isPresented: $model.showDeviceSetup) { DeviceSetupView() }
-        .sheet(item: $model.addRequest) { req in AddFoldersSheet(request: req) }
+        .onChange(of: model.section) { _, section in
+            if let request = model.addRequest, request.section != section { model.addRequest = nil }
+        }
         .sheet(item: $model.changingDestination) { folder in ChangeDestinationSheet(folder: folder) }
         .alert("Atenção", isPresented: Binding(get: { model.alertMessage != nil }, set: { if !$0 { model.alertMessage = nil } })) {
             Button("OK") { model.alertMessage = nil }
@@ -105,22 +131,35 @@ struct RootView: View {
 
 private struct SidebarStatus: View {
     @Environment(AppModel.self) private var model
+
+    private var choosingFirstDestination: Bool {
+        model.addRequest != nil && model.snapshot.folders.isEmpty && !model.serviceUnresponsive
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let device = model.snapshot.device {
-                Label(device.volume?.name ?? device.name, systemImage: "externaldrive").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+        Button { model.section = .overview } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                if let device = model.snapshot.device {
+                    Label(device.volume?.name ?? device.name, systemImage: "externaldrive").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                }
+                HStack(spacing: 8) {
+                    if choosingFirstDestination {
+                        Image(systemName: "folder.badge.plus")
+                            .foregroundStyle(MirrorPalette.brand)
+                            .frame(width: 18)
+                    } else {
+                        SnapshotStatusSymbol(snapshot: model.snapshot, size: 14)
+                    }
+                    Text(choosingFirstDestination ? "Escolha o destino" : Presentation.statusTitle(model.snapshot))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
             }
-            HStack(spacing: 8) {
-                SnapshotStatusSymbol(snapshot: model.snapshot, size: 14)
-                Text(Presentation.statusTitle(model.snapshot))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(Presentation.setupStep(model.snapshot) == nil ? 1 : 2)
-                Spacer(minLength: 0)
-            }
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
-        .onTapGesture { model.section = .overview }
+        .buttonStyle(.plain)
         .help("Abrir a Visão geral")
     }
 }

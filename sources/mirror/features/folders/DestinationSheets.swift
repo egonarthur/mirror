@@ -1,3 +1,4 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
@@ -26,26 +27,6 @@ enum DeviceFolderPicker {
         guard path.hasPrefix(volume + "/") else { return nil }
         return String(path.dropFirst(volume.count + 1))
     }
-}
-
-/// Where to put copies: the Mirror folder (recommended), the device root, or a folder chosen by the user.
-enum DestinationOption: Hashable {
-    case mirror, root, custom(String), newFolder(String), flatRoot
-
-    init(base: String, rootName: String) {
-        self = base == rootName ? .mirror : base.isEmpty ? .root : .custom(base)
-    }
-
-    func base(rootName: String) -> String {
-        switch self {
-        case .mirror: return rootName
-        case .root: return ""
-        case .custom(let rel), .newFolder(let rel): return rel
-        case .flatRoot: return ""
-        }
-    }
-
-    var isCustom: Bool { if case .custom = self { return true }; return false }
 }
 
 /// Everyday choices as radio buttons; an existing folder and the legacy layouts stay one click away.
@@ -90,11 +71,11 @@ private struct DestinationOptionPicker: View {
                 VStack(alignment: .leading, spacing: 6) {
                     TextField("Nome da pasta", text: Binding(get: { name }, set: { option = .newFolder($0) }))
                         .textFieldStyle(.roundedBorder).accessibilityLabel("Nome da nova pasta no dispositivo")
-                    Text("Será criada em \(volumeName). Só essa pasta será gerenciada.").font(.caption).foregroundStyle(.secondary)
+                    Text("Nova pasta em \(volumeName).").font(.caption).foregroundStyle(.secondary)
                 }.padding(.leading, 20)
             }
             if option == .flatRoot {
-                Text("Os arquivos ficarão soltos no dispositivo. Arquivos que já existem nele serão preservados; nomes em conflito ficam pendentes.")
+                Text("Os arquivos existentes são preservados. Itens com nomes em conflito ficam pendentes.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 20)
             }
@@ -106,7 +87,7 @@ private struct DestinationOptionPicker: View {
                     }
                 }.buttonStyle(.link)
                 if sourceName != nil {
-                    Menu("Mais opções") {
+                    Menu("Outros locais") {
                         Button("Dentro da pasta \(rootName)") { option = .mirror }
                         Button("Pasta com o nome da origem na raiz") { option = .root }
                     }
@@ -202,9 +183,8 @@ struct SheetPreview {
     var accepted = false
 }
 
-struct AddFoldersSheet: View {
+struct AddFoldersDestinationView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     var request: AppModel.AddRequest
     var preview: SheetPreview? = nil
 
@@ -216,85 +196,99 @@ struct AddFoldersSheet: View {
     @State private var accepted = false
     @State private var loaded = false
     @State private var replanTask: Task<Void, Never>?
+    @State private var planID = UUID()
+    @State private var plannedChoice: DestinationChoice?
 
     private var device: DeviceSnapshot? { model.snapshot.device }
     private var rootName: String { device?.rootName ?? "Mirror" }
-    private var choice: DestinationChoice {
-        if option == .flatRoot { return DestinationChoice(base: "", contentsAtVolumeRoot: true) }
-        if case .newFolder(let name) = option { return DestinationChoice(base: name.trimmingCharacters(in: .whitespacesAndNewlines), direct: true, createFolder: true) }
-        return DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom)
-    }
+    private var choice: DestinationChoice { option.choice(rootName: rootName, direct: direct) }
     private var needsConsent: Bool { plans.contains(where: \.needsConsent) }
     private var canConfirm: Bool {
-        !(option == .newFolder("")) && !planning && !plans.isEmpty && plans.allSatisfy { $0.problem == nil } && (!needsConsent || accepted)
+        device?.isConnected == true && (preview != nil || plannedChoice == choice) && !(option == .newFolder("")) && !planning && !plans.isEmpty && plans.allSatisfy { $0.problem == nil } && (!needsConsent || accepted)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-            SetupSteps(current: 3)
-            Text(request.paths.count == 1 ? "Onde espelhar esta pasta?" : "Onde espelhar estas \(request.paths.count) pastas?")
-                .font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: 16) {
+                    SetupSteps(current: 3)
+                    Text(request.paths.count == 1 ? "Onde espelhar esta pasta?" : "Onde espelhar estas \(request.paths.count) pastas?")
+                        .font(.largeTitle.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
 
-            if let device, let vol = device.volume {
-                DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name, sourceName: request.paths.count == 1 ? (request.paths[0] as NSString).lastPathComponent : nil)
-                    .disabled(!device.isConnected)
-                if option.isCustom && request.paths.count == 1 {
-                    Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct)
-                        .font(.callout)
-                }
-            }
+                    if device?.isConnected != true {
+                        WorkspaceEmptyState(title: "Dispositivo indisponível", symbol: "externaldrive.badge.xmark",
+                                            message: "Reconecte o dispositivo para revisar o destino.")
+                    }
 
-            Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Resultado").font(.headline)
-                if planning {
-                    ProgressView().controlSize(.small)
-                } else {
-                    ForEach(plans) { plan in
-                        PlanRow(plan: plan)
-                        if let suggestion = plan.suggestion {
-                            Button("Usar uma subpasta exclusiva (recomendado)") {
-                                direct = suggestion.direct
-                                accepted = false
-                            }
-                            .buttonStyle(.bordered).controlSize(.small)
+                    if let device, let vol = device.volume {
+                        DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name, sourceName: request.paths.count == 1 ? (request.paths[0] as NSString).lastPathComponent : nil)
+                            .disabled(!device.isConnected)
+                        if option.isCustom && request.paths.count == 1 {
+                            Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct)
+                                .font(.callout)
                         }
                     }
+
+                    Divider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Resultado").font(.headline)
+                        if planning {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            ForEach(plans) { plan in
+                                PlanRow(plan: plan)
+                                if let suggestion = plan.suggestion {
+                                    Button("Usar uma subpasta exclusiva (recomendado)") {
+                                        direct = suggestion.direct
+                                        accepted = false
+                                    }
+                                    .buttonStyle(.bordered).controlSize(.small)
+                                }
+                            }
+                        }
+                        if needsConsent { ConsentToggle(plans: plans, accepted: $accepted) }
+                    }
+
+                    SpaceLine(estimate: estimate, free: device?.volume?.availableCapacity)
+
                 }
-                if needsConsent { ConsentToggle(plans: plans, accepted: $accepted) }
-            }
-
-            SpaceLine(estimate: estimate, free: device?.volume?.availableCapacity)
-
-            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+                .workspaceColumn()
             }
             Divider()
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancelar") { model.addRequest = nil }.keyboardShortcut(.cancelAction)
                 Button(plans.adoptsOccupiedFolder ? "Gerenciar esta pasta" : "Iniciar espelhamento") {
                     model.addFolders(request.paths.map { FolderRequest(path: $0, choice: choice, acceptExisting: accepted) })
-                    dismiss()
+                    model.addRequest = nil
                 }
+                .buttonStyle(MirrorPrimaryButtonStyle())
                 .keyboardShortcut(plans.adoptsOccupiedFolder ? KeyboardShortcut("g", modifiers: .command) : .defaultAction)
                 .disabled(!canConfirm)
-            }.padding(16)
+            }
+            .frame(maxWidth: WorkspaceLayout.width, alignment: .leading)
+            .padding(.horizontal, WorkspaceLayout.inset)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 520, height: 640)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(MirrorPalette.canvas)
+        .tint(MirrorPalette.accent)
         .onAppear {
             if let p = preview {
                 option = p.option; direct = p.direct; plans = p.plans; estimate = p.estimate; accepted = p.accepted; planning = false
                 return
             }
-            option = request.paths.count == 1 && device?.defaultFolder == rootName ? .newFolder((request.paths[0] as NSString).lastPathComponent) : DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
+            option = .initial(defaultFolder: device?.defaultFolder, rootName: rootName,
+                              sourceName: request.paths.count == 1 ? (request.paths[0] as NSString).lastPathComponent : nil)
             loaded = true
             replan()
             model.estimateSources(request.paths) { estimate = $0 }
         }
         .onChange(of: device?.isConnected) { _, _ in replan() }
         .onChange(of: device?.volume?.id) { _, _ in replan() }
+        .onChange(of: device?.volume?.path) { _, _ in replan() }
         .onChange(of: option) { _, _ in
             guard loaded else { return }
             if !option.isCustom { direct = false }
@@ -312,12 +306,21 @@ struct AddFoldersSheet: View {
 
     private func replan() {
         guard loaded else { return }
-        planning = true
+        let id = UUID()
+        planID = id
+        plannedChoice = nil
         accepted = false
         let wanted = choice
+        let volume = device?.volume
+        planning = device?.isConnected == true
+        plans = []
+        guard planning else { return }
         model.planDestinations(request.paths, wanted) { result in
-            guard wanted == choice else { return } // a newer choice is being planned
+            guard planID == id, wanted == choice, model.addRequest?.id == request.id,
+                  device?.isConnected == true, device?.volume?.id == volume?.id,
+                  device?.volume?.path == volume?.path else { return }
             plans = result
+            plannedChoice = wanted
             planning = false
         }
     }
@@ -369,11 +372,7 @@ struct ChangeDestinationSheet: View {
     private var device: DeviceSnapshot? { model.snapshot.device }
     private var authorizing: Bool { folder.status == .awaitingAuthorization }
     private var rootName: String { device?.rootName ?? "Mirror" }
-    private var choice: DestinationChoice {
-        if option == .flatRoot { return DestinationChoice(base: "", contentsAtVolumeRoot: true) }
-        if case .newFolder(let name) = option { return DestinationChoice(base: name.trimmingCharacters(in: .whitespacesAndNewlines), direct: true, createFolder: true) }
-        return DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom)
-    }
+    private var choice: DestinationChoice { option.choice(rootName: rootName, direct: direct) }
     private var canConfirm: Bool {
         guard let p = plan?.plan, !planning, option != .newFolder("") else { return false }
         return p.problem == nil && (!p.needsConsent || accepted)
@@ -423,7 +422,7 @@ struct ChangeDestinationSheet: View {
                           free: p.freeBytes, reusing: p.canReuseCopy && reuse)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
-            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(WorkspaceLayout.panelInset).frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
             HStack {
@@ -434,17 +433,20 @@ struct ChangeDestinationSheet: View {
                         if let e { error = e } else { dismiss() }
                     }
                 }
+                .buttonStyle(MirrorPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canConfirm)
-            }.padding(16)
+            }.padding(.horizontal, WorkspaceLayout.panelInset).padding(.vertical, 14)
         }
-        .frame(width: 540, height: 600)
+        .frame(width: 540, height: 540)
+        .background(MirrorPalette.canvas)
+        .tint(MirrorPalette.accent)
         .onAppear {
             if let p = preview {
                 option = p.option; direct = p.direct; plan = p.change; accepted = p.accepted; planning = false
                 return
             }
-            option = device?.defaultFolder == rootName ? .newFolder(folder.name) : DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
+            option = .initial(defaultFolder: device?.defaultFolder, rootName: rootName, sourceName: folder.name)
             loaded = true
             replan()
         }
