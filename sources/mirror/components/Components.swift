@@ -167,11 +167,10 @@ struct StorageBar: View {
                     : "faltam ≈ \(Fmt.bytes(-storage.freeAfterEstimate)) de espaço"))
                     .foregroundStyle(storage.freeAfterEstimate >= 0 ? Color.secondary : Color.orange)
             }
-            Text("≈ Estimativas das sincronizações. Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes)).")
-                .foregroundStyle(.secondary)
         }
         .font(.caption).monospacedDigit()
         .accessibilityElement(children: .combine)
+        .help("Valores com ≈ são estimados a partir das últimas sincronizações, sem nova varredura. Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes)).")
     }
 
     @ViewBuilder private var legends: some View {
@@ -206,27 +205,6 @@ struct Card<Content: View>: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-}
-
-struct Metric: View {
-    var value: String
-    var label: String
-    var symbol: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(label, systemImage: symbol)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.title3.weight(.semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 

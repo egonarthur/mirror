@@ -1,103 +1,87 @@
 import SwiftUI
 import MirrorCore
 
-/// Lists external volumes and lets the user pick the destination. Nothing is written until confirmed,
-/// and then only the "Mirror" folder is created.
-struct DeviceSetupView: View {
+/// The same live, engine-provided device list is used in onboarding and the device sheet.
+struct DeviceSelectionList: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    var includeCurrent = true
     @State private var pending: VolumeInfo?
+    private var volumes: [VolumeInfo] { model.snapshot.availableVolumes.filter { includeCurrent || !isCurrent($0) } }
 
     var body: some View {
-        let volumes = model.snapshot.availableVolumes
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: "externaldrive.badge.plus").font(.largeTitle).foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Escolha o dispositivo de destino").font(.title2.weight(.semibold))
-                    Text("Escolha onde guardar as cópias. Depois, autorize as pastas e seus destinos.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
+        VStack(alignment: .leading, spacing: 12) {
             if volumes.isEmpty {
-                ContentUnavailableView("Nenhum dispositivo externo", systemImage: "cable.connector",
-                                       description: Text("Conecte um SSD, HD ou pen-drive. Ele aparecerá aqui automaticamente."))
-                    .frame(maxWidth: .infinity, minHeight: 200)
+                Label("Conecte um USB, SSD ou HD ao Mac. Ele aparecerá aqui.", systemImage: "cable.connector")
+                    .foregroundStyle(.secondary).padding(.vertical, 16)
             } else {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        ForEach(volumes) { v in VolumeRow(volume: v, isCurrent: isCurrent(v)) { pending = v } }
-                    }
+                ForEach(volumes) { volume in
+                    HStack(spacing: 12) {
+                        Image(systemName: "externaldrive.fill").font(.title2).foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(volume.name).font(.headline).lineLimit(2).truncationMode(.middle)
+                            Text("\(Fmt.bytes(volume.availableCapacity)) livres de \(Fmt.bytes(volume.totalCapacity))")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if volume.isReadOnly { Text("Somente leitura").font(.caption).foregroundStyle(.orange) }
+                        }
+                        Spacer(minLength: 8)
+                        Button(isCurrent(volume) ? "Selecionado" : "Selecionar") { pending = volume }
+                            .disabled(volume.isReadOnly || isCurrent(volume) || model.choosingDevice)
+                    }.padding(.vertical, 10)
+                    if volume.id != volumes.last?.id { Divider() }
                 }
-                .frame(minHeight: 200, maxHeight: 360)
             }
-
-            HStack {
-                Button { model.refreshVolumes() } label: { Label("Atualizar lista", systemImage: "arrow.clockwise") }
-                Spacer()
-                Button("Agora não") { dismiss() }.keyboardShortcut(.cancelAction)
+            if model.choosingDevice {
+                HStack { ProgressView().controlSize(.small); Text("Preparando dispositivo…").font(.callout).foregroundStyle(.secondary) }
             }
+            Button("Atualizar dispositivos", systemImage: "arrow.clockwise") { model.refreshVolumes() }
+                .buttonStyle(.link).font(.caption).disabled(model.choosingDevice)
         }
-        .padding(24)
-        .frame(width: 560)
         .onAppear { model.refreshVolumes() }
-        .confirmationDialog("Usar \(pending?.name ?? "") como destino?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-                            titleVisibility: .visible) {
+        .confirmationDialog("Usar \(pending?.name ?? "") para o espelho?",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
             Button("Usar este dispositivo") {
-                if let v = pending { model.chooseDestination(v) }
+                if let pending { model.chooseDestination(pending) }
                 pending = nil
             }
-        } message: {
-            Text(confirmMessage)
-        }
+        } message: { Text(confirmation) }
     }
 
-    private var confirmMessage: String {
-        var s = "O Mirror criará uma pasta de controle em \(pending?.name ?? ""). Você define o destino de cada pasta antes de autorizar o espelhamento. Nenhum outro arquivo do dispositivo será alterado, e o dispositivo não será formatado."
-        if model.snapshot.device != nil, let p = pending, !isCurrent(p) {
-            s += "\n\nO dispositivo atual deixará de ser usado; os arquivos que já estão nele serão mantidos."
-        }
-        if !model.snapshot.folders.isEmpty, let p = pending, !isCurrent(p) {
-            s += "\n\nNenhuma pasta será copiada para ele automaticamente: cada pasta precisa da sua autorização neste dispositivo, com a escolha de onde a cópia fica. Pastas já autorizadas nele antes continuam nos mesmos lugares."
-        }
-        if let note = pending?.capabilities.limitationNote { s += "\n\n" + note }
-        return s
+    private func isCurrent(_ volume: VolumeInfo) -> Bool {
+        guard model.snapshot.device?.isConnected == true, let current = model.snapshot.device?.volume else { return false }
+        return current.uuid.map { $0 == volume.uuid } ?? (current.path == volume.path)
     }
 
-    private func isCurrent(_ v: VolumeInfo) -> Bool {
-        guard let cur = model.snapshot.device?.volume else { return false }
-        return cur.uuid != nil ? cur.uuid == v.uuid : cur.path == v.path
+    private var confirmation: String {
+        var text = "O dispositivo não será formatado. O Mirror criará uma pequena área de controle e só copiará arquivos depois de você escolher a origem e confirmar o local da cópia."
+        if model.snapshot.device != nil {
+            text += " As cópias no dispositivo anterior serão mantidas. Cada origem precisa ser autorizada no dispositivo escolhido; autorizações anteriores dele são preservadas."
+        }
+        if let note = pending?.capabilities.limitationNote { text += "\n\n" + note }
+        return text
     }
 }
 
-private struct VolumeRow: View {
-    var volume: VolumeInfo
-    var isCurrent: Bool
-    var choose: () -> Void
-
+struct DeviceSetupView: View {
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: volume.isRemovable ? "externaldrive.fill" : "internaldrive.fill")
-                .font(.title).foregroundStyle(Color.accentColor.gradient).frame(width: 34)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(volume.name).font(.headline).lineLimit(2).truncationMode(.middle)
-                    if isCurrent { Text("Selecionado").font(.caption).padding(.horizontal, 6).padding(.vertical, 2).background(.green.opacity(0.15), in: Capsule()) }
-                    if volume.isReadOnly { Text("Somente leitura").font(.caption).foregroundStyle(.orange) }
-                }
-                Text("\(volume.fileSystemDescription) · \(Fmt.bytes(volume.totalCapacity))").font(.caption).foregroundStyle(.secondary)
-                CapacityBar(used: volume.usedCapacity, total: volume.totalCapacity)
-                if volume.uuid == nil {
-                    Label("Este formato não informa um identificador único; o Mirror usará uma marca própria gravada no dispositivo.", systemImage: "info.circle")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Selecione o dispositivo externo").font(.title2.weight(.semibold))
+            Text("Escolha um dos dispositivos conectados ao Mac.").foregroundStyle(.secondary)
+            ScrollView { DeviceSelectionList() }.frame(minHeight: 180, maxHeight: 340)
+            HStack { Spacer(); Button("Fechar") { dismiss() }.keyboardShortcut(.cancelAction) }
+        }.padding(24).frame(width: 520)
+    }
+}
+
+struct SetupSteps: View {
+    var current: Int
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(Array(["Dispositivo", "Origem", "Local da cópia"].enumerated()), id: \.offset) { index, title in
+                if index > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
+                Text("\(index + 1). \(title)").font(.callout.weight(index + 1 == current ? .semibold : .regular))
+                    .foregroundStyle(index + 1 == current ? Color.primary : Color.secondary)
             }
-            Button(isCurrent ? "Em uso" : "Escolher", action: choose)
-                .buttonStyle(.bordered)
-                .disabled(volume.isReadOnly || isCurrent)
-        }
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }.accessibilityElement(children: .combine)
     }
 }

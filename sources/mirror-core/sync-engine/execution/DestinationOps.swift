@@ -174,7 +174,12 @@ public struct DestinationOps: Sendable {
         // another disk plugged into the same port can get the same device number and mount path. After this
         // check the rename is bound to this device: a temporary file on another one fails with EXDEV.
         try DestinationGuard.verifyIdentity(ctx)
+        if let ownership = ctx.rootOwnership { try ownership.verifyPath(dstPath, allowMissing: true) }
         try DestinationGuard.verifyDirectory((dstPath as NSString).deletingLastPathComponent, ctx)
+        if let ownership = ctx.rootOwnership, ownership.isTopLevel(dstPath) {
+            try ownership.install(tmp, to: dstPath)
+            return
+        }
         var existing = stat()
         if lstat(dstPath, &existing) == 0 {
             guard existing.st_dev == ctx.deviceID else { throw DestinationGuard.guardFailure("replace target on other device") }
@@ -234,8 +239,13 @@ public struct DestinationOps: Sendable {
     /// Creates one directory level. Idempotent.
     public func makeDirectory(_ path: String, mode: UInt16) throws {
         try FaultInjection.check(ctx, .makeDirectory, path)
+        if let ownership = ctx.rootOwnership { try ownership.verifyPath(path, allowMissing: true) }
         try DestinationGuard.verifyDirectory((path as NSString).deletingLastPathComponent, ctx)
         let m = ctx.caps.supportsPermissions ? mode_t(mode) : 0o755
+        if let ownership = ctx.rootOwnership, ownership.isTopLevel(path) {
+            try ownership.createDirectory(path, mode: m)
+            return
+        }
         if mkdir(path, m) != 0 {
             let code = errno
             var st = stat()
@@ -275,6 +285,7 @@ public struct DestinationOps: Sendable {
             _ = lchflags(path, 0)
             if unlink(path) != 0 { throw SyncFailure.from(errno: code, side: .destination, detail: "unlink \(path)") }
         }
+        if let ownership = ctx.rootOwnership { try ownership.removed(path) }
     }
 
     private static func removeContents(dirFD: Int32, path: String, deviceID: Int32, progress: JobProgress, cancel: CancellationToken) throws {
@@ -317,7 +328,17 @@ public struct DestinationOps: Sendable {
         try FaultInjection.check(ctx, .move, to)
         try DestinationGuard.verifyIdentity(ctx)
         try DestinationGuard.verifyItem(from, ctx)
+        if let ownership = ctx.rootOwnership { try ownership.verifyPath(to, allowMissing: true) }
         try DestinationGuard.verifyDirectory((to as NSString).deletingLastPathComponent, ctx)
+        if let ownership = ctx.rootOwnership {
+            let topTarget = ownership.isTopLevel(to)
+            if topTarget {
+                try ownership.verifyPath(from)
+                try ownership.install(from, to: to)
+                if !ownership.isTopLevel(from) || RootOwnership.key((from as NSString).lastPathComponent) != RootOwnership.key((to as NSString).lastPathComponent) { try ownership.removed(from) }
+                return
+            }
+        }
         if rename(from, to) != 0 {
             let code = errno
             if code == EPERM || code == EACCES {
@@ -326,6 +347,7 @@ public struct DestinationOps: Sendable {
             }
             throw SyncFailure.from(errno: code, side: .destination, detail: "rename \(from) -> \(to)")
         }
+        if let ownership = ctx.rootOwnership { try ownership.removed(from) }
     }
 
     public func setMode(_ path: String, mode: UInt16) throws {

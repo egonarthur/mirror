@@ -102,7 +102,11 @@ enum ScreenRenderer {
         }
         let estimate = SourceEstimate(files: 96_120, bytes: 18_500_000_000, complete: true)
         let request = AppModel.AddRequest(paths: [src])
+        var flatPlan = plan("", .willCreate)
+        flatPlan.contentsAtVolumeRoot = true
         let adds: [(String, SheetPreview)] = [
+            ("add-flat-root", SheetPreview(option: .flatRoot, plans: [flatPlan], estimate: estimate)),
+            ("add-new-folder", SheetPreview(option: .newFolder("Projetos"), plans: [plan("Projetos", .willCreate)], estimate: estimate)),
             ("add-mirror", SheetPreview(option: .mirror, plans: [plan("Mirror/Projetos", .willCreate)], estimate: estimate)),
             ("add-root", SheetPreview(option: .root, plans: [plan("Projetos", .willCreate)], estimate: estimate)),
             ("add-custom", SheetPreview(option: .custom("Backup Mac"), plans: [plan("Backup Mac/Projetos", .willCreate)], estimate: estimate)),
@@ -204,6 +208,8 @@ enum ScreenRenderer {
         waiting.folders = waiting.folders.map { var f = $0; f.status = .waitingDevice; return f }
         var empty = StatusSnapshot.empty
         empty.overall = .notConfigured; empty.message = "Escolha um dispositivo externo para começar."
+        var connectedSetup = empty
+        connectedSetup.availableVolumes = [vol, secondVolume]
         var sourceAdded = empty
         var source = folders[0]
         source.status = .waitingDevice; source.destinationPath = nil; source.fileCount = 0; source.totalBytes = 0
@@ -261,7 +267,7 @@ enum ScreenRenderer {
         preparing.folders[0].status = .pending
         var multiple = syncing
         multiple.availableVolumes.append(secondVolume)
-        return [("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
+        return [("setup-connected", connectedSetup, .overview), ("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
                 ("reconnected", preparing, .overview), ("folders-empty", noFolders, .folders), ("activity-empty", synced, .activity), ("attention", attention, .overview), ("multiple-devices", multiple, .devices), ("first-use", empty, .overview), ("no-folders", noFolders, .overview), ("paused", paused, .overview),
                 ("ejected", ejected, .devices), ("long-names", longNames, .folders), ("no-space", full, .overview), ("overview-syncing", syncing, .overview), ("overview-synced", synced, .overview), ("overview-waiting", waiting, .overview),
                 ("devices", syncing, .devices), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]

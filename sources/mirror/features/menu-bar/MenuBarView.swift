@@ -35,12 +35,12 @@ struct MenuBarView: View {
                     if !model.activeIssues.isEmpty { info("exclamationmark.triangle", "\(model.activeIssues.count) \(model.activeIssues.count == 1 ? "item precisa" : "itens precisam") de atenção", tint: .orange) }
                 }
             } else {
-                MenuButton(title: Presentation.setupStep(snap) == .source ? "Adicionar pasta de origem…" : "Escolher destino…",
+                MenuButton(title: Presentation.setupStep(snap) == .source ? "Adicionar pasta de origem…" : "Selecionar dispositivo…",
                            symbol: Presentation.statusSymbol(snap)) {
                     NSApp.setActivationPolicy(.regular)
                     openWindow(id: "main")
                     NSApp.activate(ignoringOtherApps: true)
-                    if Presentation.setupStep(snap) == .source { model.beginAddFolders() } else { model.showDeviceSetup = true }
+                    if Presentation.setupStep(snap) == .source { model.beginAddFolders() } else { model.section = .overview }
                 }
             }
             Divider()

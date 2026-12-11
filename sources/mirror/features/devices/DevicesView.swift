@@ -17,22 +17,19 @@ struct DevicesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if let device = model.snapshot.device {
-                    DeviceCard(showManagement: false)
+                    DeviceCard()
                     if let problem = device.problem {
                         Label(problem.message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                     Divider()
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Autorização das pastas").font(.headline)
+                        Text("Pastas neste dispositivo").font(.headline)
                         let awaiting = model.snapshot.folders.filter { $0.status == .awaitingAuthorization }
-                        Text("Conectar um dispositivo não autoriza o espelhamento. Cada pasta tem seu próprio destino e autorização.")
-                            .font(.callout).foregroundStyle(.secondary)
                         if model.snapshot.folders.isEmpty {
-                            Button("Adicionar pastas…") { model.beginAddFolders() }.disabled(!device.isConnected)
+                            Button("Adicionar pasta de origem…") { model.beginAddFolders() }.disabled(!device.isConnected)
                         } else {
-                            Text("\(model.snapshot.folders.filter { $0.destinationPath != nil }.count) de \(model.snapshot.folders.count) pastas com destino autorizado")
-                                .font(.callout)
+                            Text("\(model.snapshot.folders.filter { $0.destinationPath != nil }.count) de \(model.snapshot.folders.count) pastas autorizadas").foregroundStyle(.secondary)
                             ForEach(awaiting) { folder in
                                 HStack {
                                     Label(folder.name, systemImage: "lock").lineLimit(1).truncationMode(.middle)
@@ -40,27 +37,23 @@ struct DevicesView: View {
                                     Button("Autorizar…") { model.changingDestination = folder }.disabled(!device.isConnected)
                                 }
                             }
-                            Button("Ver associações de pastas") { model.section = .folders }.buttonStyle(.link)
+                            Button("Gerenciar pastas") { model.section = .folders }.buttonStyle(.link)
                         }
                     }
                     Divider()
+                    DisclosureGroup("Opções do dispositivo") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Destino para novas pastas").font(.headline)
-                        LabeledContent("Pasta padrão", value: device.defaultFolder.isEmpty ? "Raiz do dispositivo" : device.defaultFolder)
+                        LabeledContent("Pasta padrão", value: device.defaultFolder.isEmpty ? "Pasta da origem na raiz" : device.defaultFolder)
                         HStack {
                             Button("Alterar pasta padrão…") {
                                 guard let path = device.volume?.path else { return }
-                                DeviceFolderPicker.pick(volumePath: path, message: "Escolha ou crie a pasta onde as novas cópias serão criadas.") { rel in
-                                    if let rel { model.setDefaultFolder(rel) } else { NSSound.beep() }
+                                DeviceFolderPicker.pick(volumePath: path, message: "Escolha a pasta padrão para novas cópias.") { relative in
+                                    if let relative { model.setDefaultFolder(relative) } else { NSSound.beep() }
                                 }
                             }.disabled(!device.isConnected)
-                            if device.defaultFolder != device.rootName {
-                                Button("Usar \(device.rootName)") { model.setDefaultFolder(nil) }
-                            }
+                            if device.defaultFolder != device.rootName { Button("Usar \(device.rootName)") { model.setDefaultFolder(nil) } }
                         }
-                        Text("Cada associação pode usar uma pasta diferente. Só as pastas autorizadas serão gerenciadas.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                        Text("Cada pasta também pode ter seu próprio destino.").font(.caption).foregroundStyle(.secondary)
                     DisclosureGroup("Detalhes do dispositivo") {
                         VStack(alignment: .leading, spacing: 8) {
                             if let volume = device.volume {
@@ -74,6 +67,8 @@ struct DevicesView: View {
                         }.font(.caption).padding(.top, 8)
                     }
                     Button("Deixar de usar este dispositivo…", role: .destructive) { confirmForget = true }
+                    }.padding(.top, 10)
+                    }
                 } else {
                     ContentUnavailableView {
                         Label("Escolha seu dispositivo", systemImage: "externaldrive.badge.plus")
@@ -86,19 +81,9 @@ struct DevicesView: View {
                 if !otherVolumes.isEmpty {
                     Divider()
                     Text("Outros dispositivos conectados").font(.headline)
-                    ForEach(otherVolumes) { volume in
-                        HStack(spacing: 12) {
-                            Image(systemName: "externaldrive").font(.title2).foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(volume.name).font(.headline).lineLimit(1).truncationMode(.middle)
-                                Text("\(Fmt.bytes(volume.availableCapacity)) livres · \(volume.fileSystemDescription)").font(.caption).foregroundStyle(.secondary)
-                                Text("Não selecionado · não recebe cópias").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Escolher…") { model.showDeviceSetup = true }.disabled(volume.isReadOnly)
-                        }
-                    }
+                    DeviceSelectionList(includeCurrent: false)
                 }
+
             }.padding(28).frame(maxWidth: 820).frame(maxWidth: .infinity)
         }
         .navigationTitle("Dispositivos")

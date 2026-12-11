@@ -9,23 +9,23 @@ public enum Presentation {
     public static func setupStep(_ snapshot: StatusSnapshot) -> SetupStep? {
         guard snapshot.overall != .critical, snapshot.overall != .attention,
               snapshot.device?.problem == nil, snapshot.progress == nil else { return nil }
-        if snapshot.folders.isEmpty { return .source }
         if snapshot.device == nil { return .destination }
+        if snapshot.folders.isEmpty { return snapshot.device?.isConnected == true ? .source : .destination }
         return nil
     }
 
     public static func statusTitle(_ snapshot: StatusSnapshot) -> String {
         switch setupStep(snapshot) {
         case .source: return "Adicione uma pasta de origem"
-        case .destination: return "Escolha o destino do espelho"
+        case .destination: return "Selecione o dispositivo externo"
         case nil: return snapshot.title
         }
     }
 
     public static func statusMessage(_ snapshot: StatusSnapshot) -> String {
         switch setupStep(snapshot) {
-        case .source: return "Escolha a pasta do Mac que você quer espelhar. Depois, defina onde guardar a cópia."
-        case .destination: return "A origem já foi adicionada. Escolha o dispositivo e autorize o destino antes de iniciar a cópia."
+        case .source: return "Dispositivo selecionado. Agora escolha a pasta do Mac que você quer espelhar."
+        case .destination: return "Escolha um USB, SSD ou HD conectado ao Mac para receber o espelho."
         case nil: return snapshot.message
         }
     }
@@ -43,6 +43,7 @@ public enum Presentation {
     }
 
     public static func destinationLabel(_ folder: FolderSnapshot, volumePath: String?) -> String {
+        if folder.mirrorsVolumeRoot { return "Raiz do dispositivo · arquivos soltos" }
         guard folder.destinationPath != nil else { return "Destino ainda não autorizado" }
         if !folder.relativeDestination.isEmpty { return folder.relativeDestination }
         guard let path = folder.destinationPath else { return "Escolha um destino" }

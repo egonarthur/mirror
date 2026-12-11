@@ -6,16 +6,14 @@ import Foundation
 /// by the Finder, and after the eject was already requested: a copy still holding the device open could
 /// make the eject fail ("disk in use").
 ///
-/// The handler runs on a private queue and may block for a bounded time to let go of the device. The
-/// unmount is then always approved: Mirror never holds a device back. Forced unmounts and physical
-/// removal do not go through here; they are handled as a disconnection.
+/// The handler may reject a normal unmount. Forced removal bypasses approval.
 public final class UnmountApproval: @unchecked Sendable {
     private let queue = DispatchQueue(label: "mirror.unmount-approval", qos: .userInitiated)
     private var session: DASession?
-    private let handler: @Sendable (String) -> Void
+    private let handler: @Sendable (String) -> String?
 
     /// `handler` receives the mount path of the volume about to be unmounted.
-    public init(handler: @escaping @Sendable (String) -> Void) {
+    public init(handler: @escaping @Sendable (String) -> String?) {
         self.handler = handler
     }
 
@@ -24,9 +22,11 @@ public final class UnmountApproval: @unchecked Sendable {
         let me = Unmanaged<UnmountApproval>.fromOpaque(context).takeUnretainedValue()
         if let desc = DADiskCopyDescription(disk) as? [CFString: Any],
            let url = desc[kDADiskDescriptionVolumePathKey] as? URL {
-            me.handler(url.standardizedFileURL.path)
+            if let reason = me.handler(url.standardizedFileURL.path) {
+                return Unmanaged.passRetained(DADissenterCreate(kCFAllocatorDefault, DAReturn(kDAReturnBusy), reason as CFString))
+            }
         }
-        return nil // approve
+        return nil
     }
 
     public func start() {

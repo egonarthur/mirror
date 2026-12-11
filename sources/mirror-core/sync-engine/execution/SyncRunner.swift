@@ -200,6 +200,21 @@ public final class SyncRunner {
     /// Locates (or creates) the folder's own destination directory, checks it is still the one the copy was
     /// made in, and from then on restricts every operation to it.
     private func ensureFolderRoot() throws {
+        if folder.mirrorsVolumeRoot == true {
+            do {
+                let ownership = try RootOwnership(ctx, folder: folder)
+                ownership.prepareSource(try TreeScanner.list(srcRoot, side: .source))
+                ctx = ctx.managing(ctx.volumeRealPath)
+                ctx.rootOwnership = ownership
+                try DestinationGuard.verifyManagedArea(ctx)
+                ops = DestinationOps(ctx: ctx, progress: ops.progress, cancel: ops.cancel)
+                dstRoot = ctx.volumeRealPath
+                return
+            } catch let failure as SyncFailure {
+                if failure.kind.isGlobal { throw Abort.global(failure) }
+                throw Abort.folderBlocked(failure)
+            }
+        }
         let blocked = { (detail: String, message: String) in
             Abort.folderBlocked(SyncFailure(.incompatible, side: .destination, detail: detail, userMessage: message))
         }
@@ -258,6 +273,10 @@ public final class SyncRunner {
     private func processScope(_ scope: SyncScope) throws {
         // Excluded areas are never created, copied or deleted, whatever asked for them.
         if exclusions.isInsideExcluded(scope.path) { return }
+        if !scope.path.isEmpty, let ownership = ctx.rootOwnership {
+            do { try ownership.verifyPath(dstRoot + "/" + scope.path, allowMissing: true) }
+            catch { report(scope.path, error); return }
+        }
         // Make sure every ancestor of the scope exists at the destination (it may be a brand-new subtree).
         if !scope.path.isEmpty {
             var srcSt = stat()
@@ -299,7 +318,7 @@ public final class SyncRunner {
         let srcPath = rel.isEmpty ? srcRoot : srcRoot + "/" + rel
         let dstPath = rel.isEmpty ? dstRoot : dstRoot + "/" + rel
 
-        let srcListing: DirListing
+        var srcListing: DirListing
         do {
             srcListing = try TreeScanner.list(srcPath, side: .source)
         } catch {
@@ -308,8 +327,9 @@ public final class SyncRunner {
             if error.kind != .sourceVanished { report(rel, error); unreadAreas.append(rel) }
             return // Subtree unknown: nothing below it is created or deleted.
         }
-        let dstListing: DirListing
+        var dstListing: DirListing
         do {
+            if ctx.rootOwnership != nil { try DestinationGuard.verifyDirectory(dstPath, ctx) }
             dstListing = try TreeScanner.list(dstPath, side: .destination)
         } catch {
             if !DestinationGuard.isRootAlive(ctx) { throw Abort.global(DestinationGuard.lost("listing \(dstPath)")) }
@@ -318,6 +338,7 @@ public final class SyncRunner {
             unreadAreas.append(rel)
             return
         }
+        if rel.isEmpty, let ownership = ctx.rootOwnership { ownership.filter(&srcListing, &dstListing) }
         if !srcListing.complete { scanWasClean = false }
         for u in srcListing.unreadable {
             let r = u.name.isEmpty ? rel : RelPath.join(rel, u.name)
@@ -673,6 +694,7 @@ public final class SyncRunner {
     private func restoreDirectoryDates() {
         // Deepest first, so that setting a child's date does not change its parent afterwards.
         for (rel, mtime) in touchedDirs.sorted(by: { $0.key.count > $1.key.count }) where mtime > 0 {
+            if let ownership = ctx.rootOwnership, rel.isEmpty || ownership.isTopLevel(dstRoot + "/" + rel) { continue }
             ops.setModificationTime(rel.isEmpty ? dstRoot : dstRoot + "/" + rel, mtimeNs: mtime)
         }
     }

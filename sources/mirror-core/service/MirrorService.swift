@@ -100,6 +100,7 @@ public final class MirrorService: @unchecked Sendable {
     /// The device left because the user ejected it (not unplugged, not failed). Only meaningful while disconnected.
     private var ejected = false
     private var unmountApproval: UnmountApproval?
+    public var onEjectDenied: (@Sendable (String) -> Void)?
     private var currentVolume: VolumeInfo?
     private var volumes: [VolumeInfo] = []
     private var job: RunningJob? { didSet { updateActivityAssertion() } }
@@ -334,10 +335,12 @@ public final class MirrorService: @unchecked Sendable {
                             config.folders[i].destinationName = entry.destinationName
                             config.folders[i].destinationPath = entry.destinationPath
                             config.folders[i].destinationStamp = entry.destinationStamp
+                            config.folders[i].mirrorsVolumeRoot = entry.mirrorsVolumeRoot
                             config.folders[i].awaitingAuthorization = nil
                         } else {
                             config.folders[i].destinationPath = nil
                             config.folders[i].destinationStamp = nil
+                            config.folders[i].mirrorsVolumeRoot = nil
                             config.folders[i].awaitingAuthorization = true
                         }
                         runtime[f.id]?.cloneFrom = nil
@@ -764,7 +767,7 @@ public final class MirrorService: @unchecked Sendable {
             var byID = Dictionary(marker.folders.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for f in folders {
                 byID[f.id] = VolumeMarker.Folder(id: f.id, destinationName: f.destinationName, sourcePath: f.sourcePath,
-                                                 destinationPath: f.destinationPath, destinationStamp: f.destinationStamp)
+                                                 destinationPath: f.destinationPath, destinationStamp: f.destinationStamp, mirrorsVolumeRoot: f.mirrorsVolumeRoot)
             }
             marker.folders = byID.values.sorted { $0.destinationName < $1.destinationName }
             do { try DestinationValidator.writeMarker(marker, ctx: ctx); return nil } catch { return "\(error)" }
@@ -855,7 +858,7 @@ public final class MirrorService: @unchecked Sendable {
             store.tech(.info, "device", "mounted \(path)")
             validateDevice(reason: "mount")
         case .volumeWillUnmount(let path):
-            releaseForEject(path: path, via: "finder")
+            if !env.approveUnmounts { releaseForEject(path: path, via: "finder") }
         case .volumeUnmounted(let path):
             store.tech(.info, "device", "unmounted \(path)")
             if case .ready(let ctx) = device, ctx.volumePath == path { validateDevice(reason: "unmount") }
@@ -877,25 +880,35 @@ public final class MirrorService: @unchecked Sendable {
         }
     }
 
-    /// Longest an unmount request waits for the running operation to let go of the device. Copies check for
-    /// cancellation between blocks, so this is normally a fraction of a second.
-    static let ejectReleaseTimeout: TimeInterval = 5
-
-    /// Called by Disk Arbitration (its own queue) before any volume is unmounted. For the destination: stop
-    /// scheduling, cancel the running operation, wait (bounded) until the worker is idle, then let the
-    /// unmount proceed. The interrupted copy leaves the previous copy of its file untouched.
-    private func unmountRequested(_ path: String) {
-        guard readyVolumePath.withLock({ $0 }) == path else { return }
-        runningCancel.withLock { $0 }?.cancel(.deviceRemoving)
-        let released = DispatchSemaphore(value: 0)
+    /// Decide on the control queue so approval and scheduling cannot race each other.
+    func unmountRequested(_ path: String) -> String? {
+        guard readyVolumePath.withLock({ $0 }) == path else { return nil }
+        let result = OSAllocatedUnfairLock<(finished: Bool, reason: String?)>(initialState: (false, nil))
+        let done = DispatchSemaphore(value: 0)
+        let busy = "O Mirror ainda está encerrando a transferência. Aguarde e tente ejetar novamente."
         control.async { [self] in
-            releaseForEject(path: path, via: "disk arbitration")
-            // Queued after the job being cancelled (and after any job started before the line above).
-            worker.async { released.signal() }
+            result.withLock { decision in
+                guard !decision.finished else { return }
+                if case .ready(let ctx) = device, ctx.volumePath == path {
+                    if !preferences.paused {
+                        decision.reason = "Pause a sincronização no Mirror antes de ejetar o dispositivo. Depois, tente ejetar novamente."
+                    } else if job != nil || !abandonedJobs.isEmpty {
+                        decision.reason = busy
+                    } else {
+                        releaseForEject(path: path, via: "disk arbitration")
+                    }
+                }
+                decision.finished = true
+            }
+            done.signal()
         }
-        if released.wait(timeout: .now() + Self.ejectReleaseTimeout) == .timedOut {
-            store.tech(.warning, "device", "unmount of \(path) approved while an operation is still running")
+        _ = done.wait(timeout: .now() + 2)
+        let reason = result.withLock { decision in
+            if !decision.finished { decision = (true, busy) }
+            return decision.reason
         }
+        if let reason { onEjectDenied?(reason) }
+        return reason
     }
 
     /// The user asked to eject the destination: nothing new is scheduled on it; the job is cancelled.
@@ -907,7 +920,7 @@ public final class MirrorService: @unchecked Sendable {
         device = .disconnected
         ejected = true
         let name = currentVolume?.name ?? config.destination?.volumeName ?? "Dispositivo"
-        store.record(ActivityEntry(kind: .deviceDisconnected, result: .info, message: "\(name) ejetado. A sincronização será retomada quando ele for reconectado."))
+        store.record(ActivityEntry(kind: .deviceDisconnected, result: .info, message: "\(name) ejetado. Reconecte o dispositivo para voltar a usá-lo no Mirror."))
         // If the eject does not happen (volume kept busy by another app), pick the device up again.
         control.asyncAfter(deadline: .now() + 15) { [weak self] in self?.validateDevice(reason: "eject check") }
         publishSoon()
@@ -1588,11 +1601,12 @@ public final class MirrorService: @unchecked Sendable {
             var snap = FolderSnapshot(
                 id: f.id, name: f.displayName, sourcePath: f.sourcePath,
                 // A folder not authorized on this device has no place on it yet.
-                destinationPath: f.isAwaitingAuthorization ? nil : volumeShown.map { $0 + "/" + relative },
+                destinationPath: f.isAwaitingAuthorization ? nil : volumeShown.map { f.mirrorsVolumeRoot == true ? $0 : $0 + "/" + relative },
                 exclusions: f.exclusions, status: status, statusDetail: detail, fileCount: stats.fileCount, totalBytes: stats.totalBytes,
                 lastSuccess: stats.lastSuccess, initialDone: stats.initialDone, isPaused: f.isPaused, issueCount: issueCounts[f.id] ?? fIssues.count,
                 heldDeletion: rt.held, sourceReplaced: rt.sourceProblem?.detail.contains("replaced") ?? false)
             snap.relativeDestination = relative
+            snap.mirrorsVolumeRoot = f.mirrorsVolumeRoot == true
             snap.destinationReplaced = rt.destinationReplaced
             snap.destinationEstimate = store.meta(Self.allocatedKey(f.id)).flatMap(Int64.init)
             folders.append(snap)
@@ -1607,12 +1621,12 @@ public final class MirrorService: @unchecked Sendable {
             overall = .notConfigured; message = "Conecte um dispositivo externo e escolha-o como destino."
         } else if case .problem(let p) = device {
             overall = (p == .foreignMirror || p == .identityUncertain) ? .critical : .attention; message = p.message
-        } else if preferences.paused {
-            overall = .paused; message = "Nenhuma alteração será copiada até você retomar."
         } else if case .disconnected = device {
             overall = .waitingDevice
-            message = ejected ? "Dispositivo ejetado. A sincronização será retomada quando ele for reconectado."
+            message = ejected ? "Dispositivo ejetado. Reconecte o dispositivo para voltar a usá-lo no Mirror."
                               : "Dispositivo desconectado. A sincronização será retomada automaticamente quando ele for reconectado."
+        } else if preferences.paused {
+            overall = .paused; message = "Nenhuma alteração será copiada até você retomar."
         } else if spaceExhaustedAt != nil {
             overall = .attention; message = "O dispositivo está sem espaço disponível."
         } else if config.folders.isEmpty {
@@ -1709,7 +1723,7 @@ extension MirrorService {
         guard let d = config.destination else { return nil }
         let others = config.folders.filter { $0.id != excluding && !$0.isAwaitingAuthorization }
             .map { Occupant(name: $0.displayName, rel: $0.relativeDestination(rootName: d.rootName)) }
-        let current = excluding.flatMap { id in config.folders.first { $0.id == id && !$0.isAwaitingAuthorization } }
+        let current = excluding.flatMap { id in config.folders.first { $0.id == id && !$0.isAwaitingAuthorization && $0.mirrorsVolumeRoot != true } }
             .map { $0.relativeDestination(rootName: d.rootName) }
         return PlanInput(ctx: ctx, rootName: d.rootName, defaultBase: d.defaultBase, others: others,
                          configIDs: Set(config.folders.map(\.id)), current: current)
@@ -1768,12 +1782,22 @@ extension MirrorService {
             PlanResult(plan: DestinationPlan(sourcePath: canonical, relativePath: rel, displayPath: displayPath(ctx, rel),
                                              state: state, suggestion: suggestion), reuseID: reuse, stamp: stamp)
         }
+        if choice.contentsAtVolumeRoot {
+            guard input.others.isEmpty else {
+                return result("", .invalid("O espelhamento diretamente na raiz aceita uma origem por dispositivo. Use uma pasta exclusiva para manter várias associações."))
+            }
+            let previous = marker?.folders.first { $0.sourcePath == canonical && $0.mirrorsVolumeRoot == true && !input.configIDs.contains($0.id) }
+            var root = result("", .willCreate, reuse: previous?.id)
+            root.plan.contentsAtVolumeRoot = true
+            return root
+        }
         guard let base = DestinationLayout.normalize(choice.base ?? input.defaultBase) else {
             return result(choice.base ?? "", .invalid("Pasta de destino inválida."))
         }
         if !base.isEmpty {
             switch probe(ctx, base) {
-            case .missing: return result(base, .invalid("A pasta escolhida não existe mais no dispositivo."))
+            case .missing:
+                if !(choice.direct && choice.createFolder) { return result(base, .invalid("A pasta escolhida não existe mais no dispositivo.")) }
             case .unusable(let m): return result(base, .invalid(m))
             case .directory: break
             }
@@ -1793,6 +1817,13 @@ extension MirrorService {
 
         if choice.direct {
             if let p = ruleProblem(base, input) { return result(base, .invalid(p)) }
+            if choice.createFolder, case .missing = probe(ctx, base) {
+                let parent = (base as NSString).deletingLastPathComponent
+                if parent.isEmpty || { if case .directory = probe(ctx, parent) { return true }; return false }() {
+                    return result(base, .willCreate)
+                }
+                return result(base, .invalid("A pasta que receberia a nova pasta não existe no dispositivo."))
+            }
             guard case .directory(let n, let stamp) = probe(ctx, base) else {
                 return result(base, .invalid("A pasta escolhida não existe mais no dispositivo."))
             }
@@ -1847,7 +1878,7 @@ extension MirrorService {
                 completion(paths.map { invalid($0, "Conecte o dispositivo de destino para escolher onde as cópias ficam.") })
                 return
             }
-            if choice.direct && paths.count > 1 {
+            if (choice.direct || choice.contentsAtVolumeRoot) && paths.count > 1 {
                 completion(paths.map { invalid($0, "Para espelhar diretamente em uma pasta, adicione uma pasta de origem por vez.") })
                 return
             }
@@ -1895,7 +1926,7 @@ extension MirrorService {
         for r in requests {
             let checked = validateSource(r.path)
             guard let accepted = checked.accepted else { results.append(.rejected(path: r.path, reason: checked.problem ?? "")); continue }
-            if r.choice.direct && requests.count > 1 {
+            if (r.choice.direct || r.choice.contentsAtVolumeRoot) && requests.count > 1 {
                 results.append(.rejected(path: r.path, reason: "Para espelhar diretamente em uma pasta, adicione uma pasta de origem por vez."))
                 continue
             }
@@ -1915,6 +1946,7 @@ extension MirrorService {
             if case .occupied = plan.state { underReview = true }
 
             var mapping = FolderMapping(id: planned.reuseID ?? UUID(), sourcePath: canonical, sourceInode: accepted.inode, destinationName: "")
+            mapping.mirrorsVolumeRoot = choice.contentsAtVolumeRoot ? true : nil
             Self.assign(plan.relativePath, to: &mapping, rootName: rootName)
             // Using an existing folder: its identity now, so that a later replacement is noticed.
             mapping.destinationStamp = plan.needsConsent ? planned.stamp : nil
@@ -1951,11 +1983,11 @@ extension MirrorService {
                   let input = planInput(ctx, excluding: id) else { completion(nil); return }
             let sourceBytes = store.stats(folderID: id).totalBytes
             let free = (liveVolume ?? currentVolume)?.availableCapacity
-            let oldDisplay = input.current.map { Self.displayPath(ctx, $0) } ?? ""
+            let oldDisplay = f.mirrorsVolumeRoot == true ? ctx.volumeRealPath : input.current.map { Self.displayPath(ctx, $0) } ?? ""
             let result: DestinationChangePlan? = gate.run {
                 let r = Self.planOne(f.sourcePath, choice, input, marker: nil)
                 var reusable = false
-                if let cur = input.current, ctx.caps.type == "apfs", case .willCreate = r.plan.state,
+                if !choice.contentsAtVolumeRoot, f.mirrorsVolumeRoot != true, let cur = input.current, ctx.caps.type == "apfs", case .willCreate = r.plan.state,
                    case .directory(let n, _) = Self.probe(ctx, cur) { reusable = n > 0 }
                 return DestinationChangePlan(plan: r.plan, oldDisplayPath: oldDisplay, canReuseCopy: reusable, sourceBytes: sourceBytes, freeBytes: free)
             }
@@ -1986,9 +2018,10 @@ extension MirrorService {
             // The old association stops now; nothing is written anywhere until the new place is in effect.
             if job?.folderID == id { job?.cancel.cancel(.configurationChanged) }
             let authorizing = f.isAwaitingAuthorization
-            let oldDisplay = input.current.map { Self.displayPath(ctx, $0) } ?? ""
+            let oldDisplay = f.mirrorsVolumeRoot == true ? ctx.volumeRealPath : input.current.map { Self.displayPath(ctx, $0) } ?? ""
             let oldAbsolute = ctx.destination(of: f)
             var m = f
+            m.mirrorsVolumeRoot = choice.contentsAtVolumeRoot ? true : nil
             Self.assign(plan.relativePath, to: &m, rootName: rootName)
             m.destinationStamp = plan.needsConsent ? planned.stamp : nil
             m.awaitingAuthorization = nil
@@ -2004,7 +2037,7 @@ extension MirrorService {
             var rt = runtime[id] ?? FolderRuntime()
             rt.needsFull = true; rt.verified = false; rt.held = nil; rt.approvedDeletions = 0
             rt.dirty = []; rt.firstDirtyAt = nil; rt.destinationReplaced = false
-            if case .willCreate = plan.state, reuseCopy, !authorizing { rt.cloneFrom = oldAbsolute } else { rt.cloneFrom = nil }
+            if case .willCreate = plan.state, reuseCopy, !authorizing, f.mirrorsVolumeRoot != true, !choice.contentsAtVolumeRoot { rt.cloneFrom = oldAbsolute } else { rt.cloneFrom = nil }
             runtime[id] = rt
             var stats = store.stats(folderID: id); stats.initialDone = false; store.saveStats(folderID: id, stats)
             store.removeIssues(folderID: id)

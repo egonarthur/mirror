@@ -8,56 +8,38 @@ struct OverviewView: View {
     var body: some View {
         let snap = model.snapshot
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 26) {
                 if let step = Presentation.setupStep(snap), !model.serviceUnresponsive {
                     SetupIntroduction(step: step)
                 } else {
-                    StatusHeader(snapshot: snap).padding(.top, 12)
+                    StatusHeader(snapshot: snap, detail: headerDetail(snap)).padding(.top, 12)
                 }
                 if model.serviceUnresponsive || snap.startupWarning != nil
                     || snap.device?.problem == .markerMissing || snap.folders.contains(where: { $0.heldDeletion != nil || $0.sourceReplaced || $0.destinationReplaced || $0.status == .awaitingAuthorization }) {
                     DecisionsSection()
                 }
+                // What needs attention comes before everything else that is merely informative.
+                if !model.activeIssues.isEmpty { IssuesCard(issues: model.activeIssues) }
                 if let progress = snap.progress { ProgressCard(progress: progress) }
                 if snap.device != nil && !snap.folders.isEmpty {
-                    HStack(alignment: .top, spacing: 20) {
-                        Metric(value: Fmt.count(snap.folders.count), label: "Pastas", symbol: "folder")
-                        Metric(value: Fmt.relative(snap.lastSuccessfulSync), label: "Última passada", symbol: "clock")
-                            .help("Passada mais recente de uma pasta. O estado acima informa se todas estão sincronizadas.")
-                        Metric(value: Fmt.count(snap.pendingOperations), label: "Operações pendentes", symbol: "tray")
+                    OverviewSection(title: "Dispositivo", action: "Gerenciar") { model.section = .devices } content: {
+                        DeviceCard()
                     }
-                    Divider()
-                    DeviceCard()
                 }
                 if !snap.folders.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Text("Suas pastas").font(.headline)
-                            Spacer()
-                            Button("Gerenciar pastas") { model.section = .folders }.buttonStyle(.link)
-                        }
-                        ForEach(snap.folders.prefix(4)) { folder in
-                            HStack(spacing: 12) {
-                                Image(systemName: "folder").font(.title3).foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(folder.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                                    Text(snap.device == nil ? "Origem adicionada · destino a definir" : "Mac → " + Presentation.destinationLabel(folder, volumePath: snap.device?.volume?.path))
-                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                }
-                                Spacer(minLength: 8)
-                                Image(systemName: snap.device == nil && folder.status == .waitingDevice ? "externaldrive.badge.plus" : folder.status.symbol)
-                                    .foregroundStyle(folder.status.tint).help(snap.device == nil ? "Defina o destino" : folder.status.title)
-                            }.accessibilityElement(children: .combine).accessibilityValue(snap.device == nil ? "Defina o destino" : folder.status.title)
-                            if folder.id != snap.folders.prefix(4).last?.id { Divider() }
-                        }
-                        if snap.folders.count > 4 { Text("Mais \(snap.folders.count - 4) pastas em Pastas").font(.caption).foregroundStyle(.secondary) }
-                        if snap.device != nil {
-                            Text("\(Fmt.count(snap.syncedFileCount)) arquivos registrados no espelho")
-                                .font(.caption).foregroundStyle(.secondary)
+                    OverviewSection(title: "Suas pastas", action: "Gerenciar") { model.section = .folders } content: {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(snap.folders.prefix(5)) { folder in
+                                OverviewFolderRow(folder: folder, device: snap.device)
+                                if folder.id != snap.folders.prefix(5).last?.id { Divider().padding(.leading, 34) }
+                            }
+                            if snap.folders.count > 5 {
+                                Button("Mais \(snap.folders.count - 5) pastas") { model.section = .folders }
+                                    .buttonStyle(.link).font(.caption).padding(.top, 8)
+                            }
                         }
                     }
                 }
-                if !model.activeIssues.isEmpty { IssuesCard(issues: model.activeIssues) }
             }
             .padding(28)
             .frame(maxWidth: 820)
@@ -85,33 +67,82 @@ private struct SetupIntroduction: View {
 
     var body: some View {
         let choosingSource = step == .source
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 22) {
+            SetupSteps(current: choosingSource ? 2 : 1)
             Image(systemName: choosingSource ? "folder.badge.plus" : "externaldrive.badge.plus")
-                .font(.system(size: 42, weight: .light)).foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(Presentation.statusTitle(model.snapshot)).font(.largeTitle.weight(.semibold))
-                Text(Presentation.statusMessage(model.snapshot))
-                    .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 38, weight: .light)).foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(Presentation.statusTitle(model.snapshot)).font(.title.weight(.semibold))
+                Text(Presentation.statusMessage(model.snapshot)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 12) {
-                Label("1. Origem no Mac", systemImage: choosingSource ? "folder" : "checkmark.circle")
-                    .foregroundStyle(choosingSource ? Color.primary : Color.secondary)
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                Label("2. Destino da cópia", systemImage: "externaldrive")
-                    .foregroundStyle(choosingSource ? Color.secondary : Color.primary)
-            }.font(.callout)
-            Button(choosingSource ? "Adicionar pasta de origem…" : "Escolher dispositivo de destino…") {
-                if choosingSource { model.beginAddFolders() } else { model.showDeviceSetup = true }
-            }.buttonStyle(.bordered).controlSize(.large)
-            Text(choosingSource ? "Seus arquivos originais permanecem no Mac. Nada é copiado antes de configurar o destino."
-                 : "Cada pasta precisa da sua autorização neste dispositivo.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.padding(.vertical, 30)
+            if choosingSource {
+                if let device = model.snapshot.device { Label(device.volume?.name ?? device.name, systemImage: "checkmark.circle").font(.callout).foregroundStyle(.secondary) }
+                Button("Adicionar pasta de origem…") { model.beginAddFolders() }.controlSize(.large)
+                Text("Na próxima etapa, escolha uma pasta nova ou a raiz do dispositivo.").font(.caption).foregroundStyle(.secondary)
+            } else {
+                DeviceSelectionList()
+            }
+        }.padding(.vertical, 16)
+    }
+}
+
+/// Last sync and queued work, shown once under the status instead of as separate metrics.
+private func headerDetail(_ snap: StatusSnapshot) -> String? {
+    guard snap.device != nil, !snap.folders.isEmpty else { return nil }
+    var parts = ["Última sincronização: " + Fmt.relative(snap.lastSuccessfulSync).lowercased()]
+    if snap.pendingOperations > 0 {
+        parts.append("\(Fmt.count(snap.pendingOperations)) \(snap.pendingOperations == 1 ? "alteração" : "alterações") na fila")
+    }
+    return parts.joined(separator: " · ")
+}
+
+/// Titled block with one navigation link, used for the device and the folders.
+private struct OverviewSection<Content: View>: View {
+    var title: String
+    var action: String
+    var onAction: () -> Void
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.headline)
+                Spacer()
+                Button(action, action: onAction).buttonStyle(.link)
+            }
+            content
+        }
+    }
+}
+
+private struct OverviewFolderRow: View {
+    var folder: FolderSnapshot
+    var device: DeviceSnapshot?
+
+    var body: some View {
+        let undecided = device == nil && folder.status == .waitingDevice
+        HStack(spacing: 12) {
+            Image(systemName: "folder").font(.title3).foregroundStyle(.secondary).frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(folder.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                Text(undecided ? "Destino a definir" : "→ " + Presentation.destinationLabel(folder, volumePath: device?.volume?.path))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: undecided ? "externaldrive.badge.plus" : folder.status.symbol)
+                .foregroundStyle(undecided ? Color.secondary : folder.status.tint)
+                .help(undecided ? "Defina o destino" : folder.status.title)
+        }
+        .padding(.vertical, 9)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(undecided ? "Defina o destino" : folder.status.title)
     }
 }
 
 private struct StatusHeader: View {
     var snapshot: StatusSnapshot
+    var detail: String?
     var body: some View {
         HStack(spacing: 16) {
             StatusSymbol(status: snapshot.overall, size: 34)
@@ -122,10 +153,12 @@ private struct StatusHeader: View {
                 Text(snapshot.message)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(.tertiary).monospacedDigit().padding(.top, 2)
+                }
             }
             Spacer()
         }
-        .padding(.bottom, 4)
         .accessibilityElement(children: .combine)
     }
 }
@@ -234,12 +267,11 @@ private struct ProgressCard: View {
 }
 
 struct DeviceCard: View {
-    var showManagement = true
     @Environment(AppModel.self) private var model
     var body: some View {
         if let device = model.snapshot.device {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center) {
                     Image(systemName: device.isConnected ? "externaldrive.fill" : "externaldrive.badge.xmark")
                         .font(.title)
                         .foregroundStyle(device.isConnected ? Color.accentColor : .secondary)
@@ -255,11 +287,6 @@ struct DeviceCard: View {
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background((device.isConnected ? Color.green : Color.secondary).opacity(0.12), in: Capsule())
                 }
-                HStack {
-                    Label("Selecionado para espelhamento", systemImage: "checkmark.shield")
-                    Spacer()
-                    if showManagement { Button("Dispositivos…") { model.section = .devices }.buttonStyle(.link) }
-                }.font(.caption).foregroundStyle(.secondary)
                 if let s = device.storage, device.isConnected {
                     StorageBar(storage: s)
                 } else if let v = device.volume, device.isConnected {
@@ -300,8 +327,6 @@ private struct IssuesCard: View {
                 if issues.count > 5 {
                     Button("Ver todos os \(issues.count) itens") { model.section = .folders }.buttonStyle(.link)
                 }
-                Text("Os demais arquivos continuam sendo sincronizados normalmente.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

@@ -52,20 +52,7 @@ ou quando o item deixa de existir na origem. Notificação só quando um item en
 
 ## Desconexão do destino
 
-**Ejeção (1.0.4).** Qualquer pedido de ejeção (Finder, Utilitário de Disco, `diskutil`, outro app) passa
-antes pela aprovação de desmontagem registrada no Disk Arbitration (`UnmountApproval`, D20). Para o
-destino, o serviço faz o seguinte:
-1. deixa de agendar operações (estado `disconnected`, marcado como ejetado);
-2. cancela a cópia em andamento. O temporário é apagado e a versão anterior do arquivo continua intacta;
-3. espera no máximo 5 s a fila de E/S ficar livre (medido: 0,3 s com uma cópia de 1 GB em andamento);
-4. aprova a desmontagem. O Mirror nunca segura o dispositivo;
-5. registra "… ejetado. A sincronização será retomada quando ele for reconectado." e mostra
-   **Dispositivo ejetado**, sem notificação nem erro.
-
-Se a ejeção não acontecer (outro app segurando o disco), o dispositivo é revalidado em 15 s e volta a ser
-usado. Uma operação que ainda esbarrar no volume desmontado é tratada como consequência da ejeção, sem
-registrar "desconectado". `willUnmount` do Finder continua observado e leva ao mesmo caminho.
-Desmontagem forçada e remoção física não passam pela aprovação: são tratadas como desconexão.
+**Ejeção normal (1.2.2).** O Disk Arbitration consulta o Mirror antes de desmontar o destino pronto. Na fila de controle, o serviço exige pausa global e ausência de operações em curso, inclusive operações que ainda não retornaram após um timeout. Se algum requisito não for atendido, o macOS recebe a recusa e o Mirror mostra como prosseguir. Após aprovar, o serviço libera o destino e registra **Dispositivo ejetado**. Se a desmontagem não ocorrer, o destino é revalidado após 15 s. A pausa global permanece após reconectar.
 
 **Remoção física ou desmontagem forçada** → a operação em andamento falha. O temporário fica em
 `.mirror/tmp` e é apagado no início da próxima reconciliação completa. Nada é instalado sem confirmação

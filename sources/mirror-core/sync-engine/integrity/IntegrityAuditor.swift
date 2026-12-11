@@ -68,16 +68,21 @@ public final class IntegrityAuditor {
         result.lastCompleted = resumeAfter
         do {
             try DestinationGuard.verifyIdentity(ctx)
-            // Only the folder's own destination, and only while it is still the directory the copy was made in.
-            guard case .ready(let path) = try ManagedFolder.locate(ctx, folder),
-                  folder.destinationStamp == nil || folder.destinationStamp == DestinationGuard.stamp(path) else {
-                result.notVerified += 1
-                return result
+            if folder.mirrorsVolumeRoot == true {
+                let ownership = try RootOwnership(ctx, folder: folder)
+                ownership.prepareSource(try TreeScanner.list(srcRoot, side: .source))
+                ctx = ctx.managing(ctx.volumeRealPath); ctx.rootOwnership = ownership
+                dstRoot = ctx.volumeRealPath
+            } else {
+                guard case .ready(let path) = try ManagedFolder.locate(ctx, folder),
+                      folder.destinationStamp == nil || folder.destinationStamp == DestinationGuard.stamp(path) else {
+                    result.notVerified += 1
+                    return result
+                }
+                ctx = ctx.managing(path); dstRoot = path
             }
-            ctx = ctx.managing(path)
             try DestinationGuard.verifyManagedArea(ctx)
             ops = DestinationOps(ctx: ctx, progress: ops.progress, cancel: ops.cancel)
-            dstRoot = path
             try audit("")
         } catch let c as OperationCancelled {
             result.cancelled = c.reason
@@ -129,15 +134,18 @@ public final class IntegrityAuditor {
         if let r = ops.cancel.reason { throw OperationCancelled(reason: r) }
         let srcPath = rel.isEmpty ? srcRoot : srcRoot + "/" + rel
         let dstPath = rel.isEmpty ? dstRoot : dstRoot + "/" + rel
+        if ctx.rootOwnership != nil, (try? DestinationGuard.verifyDirectory(dstPath, ctx)) == nil { result.notVerified += 1; return }
         guard var src = try? TreeScanner.list(srcPath, side: .source),
-              let dst = try? TreeScanner.list(dstPath, side: .destination) else {
+              var dst = try? TreeScanner.list(dstPath, side: .destination) else {
             if !DestinationGuard.isRootAlive(ctx) { throw DestinationGuard.lost("audit listing \(dstPath)") }
             result.notVerified += 1
             store.tech(.warning, "integrity", "not verified (listing failed): \(folder.displayName)/\(rel)")
             return
         }
+        if rel.isEmpty, let ownership = ctx.rootOwnership { ownership.filter(&src, &dst) }
         src.entries.sort { Self.precedes(Array($0.name.utf8), Array($1.name.utf8)) }
         let plan = Planner.diff(source: src, destination: dst, context: PlanContext(caps: ctx.caps, exclusions: exclusions, directory: rel))
+        result.notVerified += src.unreadable.count
         let differing = Set(plan.updates.map(\.src.name) + plan.copies.map(\.name) + plan.issues.map(\.name))
         let dstByKey = Dictionary(dst.entries.map { (NameFolding.key($0.name, caseSensitive: ctx.caps.caseSensitive), $0) },
                                   uniquingKeysWith: { a, _ in a })

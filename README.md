@@ -35,9 +35,9 @@ scripts/make-dmg.sh                # → dist/Mirror-<versão>.dmg, verificado
 ```
 Detalhes, assinatura estável e desinstalação: [docs/development/BUILD.md](docs/development/BUILD.md).
 
-## Interface 1.1.1
+## Interface 1.2.0
 
-A primeira abertura orienta adicionar a pasta de origem, sem aviso de desconexão antes de configurar o espelhamento. Ícone redesenhado com duas superfícies sobrepostas.
+A Visão geral lista os dispositivos conectados. Após selecionar um deles, escolha a origem e decida entre criar uma pasta exclusiva ou espelhar o conteúdo diretamente na raiz.
 
 Sidebar nativa com Visão geral, Dispositivos, Pastas, Atividade e Ajustes. Conexão e autorização são apresentadas separadamente; origem e destino ficam legíveis sem caminhos longos.
 

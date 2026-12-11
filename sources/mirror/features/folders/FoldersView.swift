@@ -1,3 +1,4 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
@@ -31,7 +32,7 @@ struct FoldersView: View {
                 } description: {
                     Text("Adicione as pastas do Mac que devem ser espelhadas no dispositivo externo.")
                 } actions: {
-                    Button("Adicionar pasta de origem…") { model.beginAddFolders() }
+                    Button(model.snapshot.device?.isConnected == true ? "Adicionar pasta de origem…" : "Selecionar dispositivo…") { model.beginAddFolders() }
                         .buttonStyle(.bordered)
 
                 }
@@ -73,7 +74,8 @@ private struct FolderRow: View {
     var onExclusions: () -> Void
     var onRemove: () -> Void
     @State private var expanded = false
-    @State private var showPaths = false
+    @State private var showDetails = false
+    @State private var showFiles = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -92,25 +94,34 @@ private struct FolderRow: View {
                             FolderStatusBadge(status: folder.status)
                         }
                     }
-                    FolderRoute(folder: folder, device: model.snapshot.device)
-                    DisclosureGroup("Caminhos completos", isExpanded: $showPaths) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            pathLine("laptopcomputer", Fmt.path(folder.sourcePath))
-                            if let dst = folder.destinationPath { pathLine("externaldrive", dst) }
-                        }.padding(.vertical, 4)
-                    }.font(.caption).foregroundStyle(.secondary)
-                    Text(summary).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    Text(route).font(.callout).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
                     if let detail = folder.statusDetail, folder.status != .synced {
                         Text(folder.status == .attention && folder.issueCount > 0 ? "\(folder.issueCount) \(folder.issueCount == 1 ? "item precisa" : "itens precisam") de atenção." : detail).font(.caption).foregroundStyle(folder.status.tint)
+                    }
+                    Button { withAnimation(.easeOut(duration: 0.15)) { showDetails.toggle() } } label: {
+                        Label("Detalhes", systemImage: showDetails ? "chevron.down" : "chevron.right")
+                            .font(.caption).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).padding(.top, 2)
+                    .accessibilityValue(showDetails ? "Expandido" : "Recolhido")
+                    if showDetails {
+                        VStack(alignment: .leading, spacing: 8) {
+                            pathLine("laptopcomputer", Fmt.path(folder.sourcePath))
+                            if let destination = folder.destinationPath { pathLine("externaldrive", destination) }
+                            Text(summary).font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 14) {
+                                Button(folder.exclusions.isEmpty ? "Ignorar itens…" : "Itens ignorados (\(folder.exclusions.count))…") { onExclusions() }
+                                Button(showFiles ? "Ocultar arquivos da origem" : "Ver arquivos da origem") { showFiles.toggle() }
+                            }.buttonStyle(.link).font(.caption)
+                            if !folder.exclusions.isEmpty {
+                                Text("Ignorados: " + folder.exclusions.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            if showFiles { SourceFilesView(folder: folder) }
+                        }.padding(.leading, 16).padding(.vertical, 4)
                     }
                 }
                 Spacer()
                 actions
-            }
-            if !folder.exclusions.isEmpty {
-                Label("Ignorando: \(folder.exclusions.joined(separator: ", "))", systemImage: "line.3.horizontal.decrease.circle")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    .padding(.leading, 42)
             }
             if !issues.isEmpty {
                 DisclosureGroup(isExpanded: $expanded) {
@@ -148,6 +159,14 @@ private struct FolderRow: View {
             .textSelection(.enabled)
     }
 
+    /// Where the copy goes and how big it is, in one line.
+    private var route: String {
+        guard let device = model.snapshot.device else { return "Destino a definir" }
+        var parts = ["→ " + Presentation.destinationLabel(folder, volumePath: device.volume?.path) + " em " + (device.volume?.name ?? device.name)]
+        if folder.initialDone { parts.append("\(Fmt.count(folder.fileCount)) arquivos · \(Fmt.bytes(folder.totalBytes))") }
+        return parts.joined(separator: " · ")
+    }
+
     private var summary: String {
         if model.snapshot.device == nil && !folder.initialDone { return "Origem adicionada. Defina o destino para iniciar a primeira cópia." }
         var parts = ["\(Fmt.count(folder.fileCount)) arquivos", Fmt.bytes(folder.totalBytes)]
@@ -168,9 +187,6 @@ private struct FolderRow: View {
                 Button("Autorizar…") { model.changingDestination = folder }
                     .disabled(model.snapshot.device?.isConnected != true)
             }
-            Button { model.syncNow(folder.id) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                .help("Sincronizar esta pasta agora")
-                .disabled(folder.isPaused || model.snapshot.isPaused || folder.status == .awaitingAuthorization || model.snapshot.device?.isConnected != true)
             Button { model.setFolderPaused(folder.id, !folder.isPaused) } label: { Image(systemName: folder.isPaused ? "play.fill" : "pause.fill") }
                 .help(folder.isPaused ? "Retomar o monitoramento" : "Pausar o monitoramento")
             Menu {
@@ -193,7 +209,7 @@ private struct FolderRow: View {
         Button(folder.isPaused ? "Retomar monitoramento" : "Pausar monitoramento") { model.setFolderPaused(folder.id, !folder.isPaused) }
         Button("Itens ignorados…") { onExclusions() }
         Button(folder.status == .awaitingAuthorization ? "Autorizar neste dispositivo…" : "Alterar destino…") { model.changingDestination = folder }
-            .disabled(model.snapshot.device?.isConnected != true || folder.destinationPath == nil)
+            .disabled(model.snapshot.device?.isConnected != true)
         Divider()
         Button("Remover do monitoramento…", role: .destructive) { onRemove() }
     }

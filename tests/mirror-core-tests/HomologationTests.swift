@@ -559,7 +559,7 @@ struct HomologationDiskTests {
         h.waitFor("synced again", timeout: 30) { $0.overall == .synced && $0.issues.isEmpty }
     }
 
-    @Test("1.0.4: ejeção pedida durante a substituição de um arquivo grande — liberada, anterior preservada, retomada", .timeLimit(.minutes(4)))
+    @Test("1.0.4: ejeção exige pausa e preserva a cópia durante a transferência", .timeLimit(.minutes(4)))
     func ejectDuringLargeReplace() throws {
         let h = try ServiceHarness(approveUnmounts: true)
         let img = try DiskImage(fs: "APFS", name: "MirrorEJ-\(Int.random(in: 1000...9999))", sizeMB: 1400, in: h.base)
@@ -587,6 +587,16 @@ struct HomologationDiskTests {
         h.waitFor("v1 mirrored", timeout: 60) { $0.overall == .synced }
         #expect(FileManager.default.contentsEqual(atPath: mp + "/Mirror/Trabalho/grande.bin", andPath: v1))
 
+        let denied = Process()
+        denied.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
+        denied.arguments = ["unmount", mp]
+        denied.standardOutput = FileHandle.nullDevice
+        denied.standardError = FileHandle.nullDevice
+        try denied.run()
+        denied.waitUntilExit()
+        try #require(denied.terminationStatus != 0)
+        #expect(h.service.currentSnapshot().device?.isConnected == true)
+
         // Version 2 (large): wait until its copy is under way, then ask for the eject like Finder/diskutil do.
         let v2tmp = h.base + "/v2.bin"
         writeBig(v2tmp, megabytes: 1000, seed: 2)
@@ -613,6 +623,9 @@ struct HomologationDiskTests {
         p.arguments = ["unmount", mp] // not forced: fails if anything keeps the volume busy
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
+        h.service.setPaused(true)
+        h.waitFor("paused and copy stopped") { $0.isPaused && $0.progress == nil }
+        #expect(FileManager.default.contentsEqual(atPath: mp + "/Mirror/Trabalho/grande.bin", andPath: v1))
         let t0 = Date()
         try p.run()
         p.waitUntilExit()
@@ -635,6 +648,8 @@ struct HomologationDiskTests {
         let leftovers = ((try? FileManager.default.contentsOfDirectory(atPath: mp + "/Mirror/.mirror/tmp")) ?? [])
         #expect(leftovers.isEmpty, "the interrupted copy left no temporary file: \(leftovers)")
         h.volumes.set([mp])
+        h.waitFor("reconnected and still paused") { $0.device?.isConnected == true && $0.isPaused }
+        h.service.setPaused(false)
         h.waitFor("resumed and synced", timeout: 120) { $0.overall == .synced && !$0.deviceEjected }
         #expect(same(mp + "/Mirror/Trabalho/grande.bin", big), "version 2 mirrored after reconnection")
         h.service.stop()

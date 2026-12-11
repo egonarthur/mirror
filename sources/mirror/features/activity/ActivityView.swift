@@ -13,6 +13,7 @@ struct ActivityView: View {
     @State private var resultFilter: ResultFilter = .all
     @State private var loading = false
     @State private var showDetail = false
+    @State private var showFilters = false
     @State private var requestID = UUID()
 
     enum Period: String, CaseIterable, Identifiable {
@@ -115,9 +116,16 @@ struct ActivityView: View {
                 Spacer()
                 TextField("Buscar arquivo", text: $query).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { filters }
-                VStack(alignment: .leading, spacing: 8) { filters }
+            DisclosureGroup(isExpanded: $showFilters) {
+                VStack(alignment: .leading, spacing: 8) {
+                    filters
+                    if folderID != nil || kindFilter != .all || resultFilter != .all {
+                        Button("Limpar filtros") { folderID = nil; kindFilter = .all; resultFilter = .all }.buttonStyle(.link)
+                    }
+                }.padding(.top, 6)
+            } label: {
+                Text(folderID != nil || kindFilter != .all || resultFilter != .all ? "Filtros aplicados" : "Filtrar por pasta ou acontecimento")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .labelsHidden()

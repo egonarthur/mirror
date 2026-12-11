@@ -83,18 +83,21 @@ struct PresentationTests {
     }
 }
 
-@Suite("Configuração começa pela origem")
+@Suite("Configuração começa pelo dispositivo")
 struct SourceFirstPresentationTests {
-    @Test("Sem origem, a orientação é adicionar fonte; desconexão real continua visível após configurar")
+    @Test("Dispositivo antes da origem; desconexão real continua visível após configurar")
     func sourceBeforeConnection() {
         var snap = StatusSnapshot.empty
         snap.overall = .notConfigured
-        #expect(Presentation.setupStep(snap) == .source)
-        #expect(Presentation.statusTitle(snap) == "Adicione uma pasta de origem")
-        #expect(Presentation.menuBarSymbol(snap) == "folder.badge.plus")
+        #expect(Presentation.setupStep(snap) == .destination)
+        #expect(Presentation.statusTitle(snap) == "Selecione o dispositivo externo")
+        #expect(Presentation.menuBarSymbol(snap) == "externaldrive.badge.plus")
         snap.device = DeviceSnapshot(name: "Teste", isConnected: false, volume: nil, problem: nil, rootPath: nil)
         snap.overall = .waitingDevice
+        #expect(Presentation.setupStep(snap) == .destination)
+        snap.device?.isConnected = true
         #expect(Presentation.setupStep(snap) == .source)
+        snap.device?.isConnected = false
         #expect(!Presentation.statusMessage(snap).contains("desconectado"))
         #expect(snap.overall == .waitingDevice, "presentation does not change the engine state")
         snap.folders = [PresentationTests().folder(status: .waitingDevice)]
@@ -104,7 +107,7 @@ struct SourceFirstPresentationTests {
         #expect(Presentation.statusTitle(snap) == "Dispositivo ejetado")
         snap.device = nil; snap.deviceEjected = false; snap.overall = .notConfigured
         #expect(Presentation.setupStep(snap) == .destination)
-        #expect(Presentation.statusTitle(snap) == "Escolha o destino do espelho")
+        #expect(Presentation.statusTitle(snap) == "Selecione o dispositivo externo")
         #expect(!Presentation.canSync(snap))
     }
 

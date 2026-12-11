@@ -72,23 +72,13 @@ pasta `tmp` vazia.
 dispositivo conectado; aparecer `novo-grande.bin` com tamanho diferente no dispositivo depois de
 "Tudo sincronizado"; a conferência não der `IGUAL`.
 
-## M2 — Ejetar durante uma cópia
+## M2 — Pausar uma cópia e ejetar
 
-1. Inicie uma cópia grande.
-2. No Finder, clique no botão de ejetar ao lado de `TESTE`, sem pausar nem encerrar o Mirror.
-3. Reconecte. Aguarde **Tudo sincronizado**.
-4. Variante: repita ejetando pelo **Utilitário de Disco** (selecione `TESTE` › Ejetar).
-
-**Esperado:** o disco é ejetado em poucos segundos. O Mirror mostra **Dispositivo ejetado** (sem
-alerta, sem notificação). Em **Atividade** aparece "TESTE ejetado. A sincronização será retomada quando
-ele for reconectado.". Ao reconectar, ele volta a **Tudo sincronizado** sozinho; conferência `IGUAL`;
-pasta `tmp` vazia.
-
-**Falha se:**
-- o Finder ou o Utilitário de Disco disserem que o disco está em uso **pelo Mirror**. Outro app pode
-  legitimamente segurar o disco; veja qual app eles citam;
-- aparecer "Atenção necessária" ou uma notificação de erro;
-- for preciso reabrir o app.
+1. Inicie uma cópia grande na mídia de teste.
+2. Peça a ejeção pelo Finder. O disco deve permanecer conectado e o Mirror deve pedir a pausa.
+3. Pause no Mirror, aguarde a transferência parar e tente ejetar novamente. Confira o estado **Dispositivo ejetado**.
+4. Reconecte e confira que a cópia anterior continua intacta e que o Mirror fica pausado. Clique em **Retomar** e confirme a nova cópia.
+5. Repita usando o Utilitário de Disco.
 
 ## M3 — Repouso
 
@@ -338,8 +328,8 @@ O macOS **pode** pedir de novo as permissões de pastas (assinatura *ad hoc*). R
 **Use o dispositivo de teste, não o seu disco pessoal.** Execute com o app instalado pelo DMG. Os passos não foram
 executados pelo desenvolvimento: as telas foram conferidas só por renderização com dados fixos.
 
-1. **Adicionar pasta, pasta Mirror:** Pastas › **+** › escolha `~/MirrorTeste4` › mantenha **Dentro da
-   pasta Mirror**. Confira o **Destino final** (`/Volumes/TESTE/Mirror/MirrorTeste4`), o tamanho
+1. **Adicionar pasta, pasta Mirror:** Pastas › **+** › escolha `~/MirrorTeste4` › escolha **Mais opções ›
+   Dentro da pasta Mirror**. Confira o **Resultado** (`/Volumes/TESTE/Mirror/MirrorTeste4`), o tamanho
    estimado e o espaço livre. **Cancelar**.
    - Esperado: nada é criado no dispositivo.
 2. **Raiz:** repita e escolha **Na raiz de TESTE**.

@@ -5,9 +5,9 @@ Leia `docs/architecture/ARCHITECTURE.md` antes de mudar qualquer coisa no motor.
 ## Regras inegociáveis
 - 100% offline. Nenhuma rede, telemetria, servidor, conta, nuvem, dependência externa.
 - Espelho **unidirecional** Mac → dispositivo. **Nunca** escrever, mover, apagar ou alterar permissões na origem.
-- Escrever somente dentro da pasta de cada associação (escolhida pelo usuário; padrão `<volume>/Mirror/<nome>`) e da área de controle `<volume>/Mirror/.mirror`. Toda operação de destino passa por `DestinationGuard` com o contexto restrito da associação (`managedPath`). Nunca a raiz inteira, nunca pastas intermediárias, nunca seguir links, nunca adotar pasta com arquivos sem consentimento (ARCHITECTURE D22–D25).
+- Escrever somente dentro da pasta de cada associação (escolhida pelo usuário; padrão `<volume>/Mirror/<nome>`) e da área de controle `<volume>/Mirror/.mirror`. No modo explícito de raiz direta, a autorização é limitada aos itens de primeiro nível criados e registrados pelo Mirror, incluindo as subárvores das pastas criadas. Itens preexistentes e nomes em conflito ficam preservados. Toda operação de destino passa por `DestinationGuard` com o contexto restrito da associação (`managedPath`). Nunca a raiz inteira, nunca pastas intermediárias, nunca seguir links, nunca adotar pasta com arquivos sem consentimento (ARCHITECTURE D22–D25).
 - **A indisponibilidade de um dispositivo ou diretório jamais é interpretada como ausência legítima de seus arquivos** (ARCHITECTURE §1). Falha de leitura, pasta indisponível, permissão negada, arquivo *dataless*, destino ejetado/desconectado/sem resposta **nunca** viram exclusão.
-- Ejeção: liberar o destino e aprovar sempre (`UnmountApproval`); nunca segurar o dispositivo.
+- Ejeção normal do destino: exigir pausa global e término da operação em curso (`UnmountApproval`). Recusar com orientação quando necessário. Remoção física e desmontagem forçada podem contornar essa aprovação.
 - Exclusões em massa passam pela barreira (`MassDeletionGuard`).
 - Identidade do destino = UUID do volume + token do marcador. Nunca nome/caminho.
 - Sem versionamento, sem snapshots, sem formatos proprietários, sem compressão.

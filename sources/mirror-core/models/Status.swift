@@ -113,6 +113,7 @@ public struct FolderSnapshot: Sendable, Hashable, Identifiable {
     public var sourceReplaced: Bool
     /// Destination relative to the device root (1.0.5).
     public var relativeDestination: String = ""
+    public var mirrorsVolumeRoot = false
     /// The destination folder is no longer the one the copy was made in and holds files: nothing is done until
     /// the user decides (1.0.5).
     public var destinationReplaced = false

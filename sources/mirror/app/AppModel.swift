@@ -33,6 +33,7 @@ final class AppModel {
     var snapshot: StatusSnapshot = .empty
     var section: AppSection = .overview
     var showDeviceSetup = false
+    var choosingDevice = false
     var startupError: String?
     var adoptionRequest: AdoptionRequest?
     /// Sources chosen in the folder picker, waiting for the user to choose where their copies go.
@@ -72,6 +73,13 @@ final class AppModel {
             s.notifier = Bundle.main.bundleIdentifier != nil ? UserNotifier() : nil
             s.onSnapshot = { [weak self] snap in
                 Task { @MainActor in self?.apply(snap) }
+            }
+            s.onEjectDenied = { [weak self] message in
+                Task { @MainActor in
+                    guard let self else { return }
+                    WindowOpener.openMain()
+                    self.alertMessage = message
+                }
             }
             s.start()
             livenessTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -165,8 +173,11 @@ final class AppModel {
     func refreshVolumes() { service?.refreshVolumes() }
 
     func chooseDestination(_ volume: VolumeInfo) {
+        guard service != nil, !choosingDevice else { return }
+        choosingDevice = true
         service?.chooseDestination(volume) { error in
             Task { @MainActor in
+                self.choosingDevice = false
                 if let error { self.alertMessage = error } else { self.showDeviceSetup = false }
             }
         }
@@ -176,6 +187,11 @@ final class AppModel {
 
     /// Folder picker, then the destination sheet.
     func beginAddFolders() {
+        guard snapshot.device?.isConnected == true else {
+            section = .overview
+            if snapshot.device != nil { showDeviceSetup = true }
+            return
+        }
         FolderPicker.pick { urls in
             guard !urls.isEmpty else { return }
             if self.snapshot.device != nil {

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.3 — 2026-12-11 (interface mais simples)
+
+Somente interface. Motor, formato de configuração e proteções inalterados.
+
+- **Visão geral:** itens que precisam de atenção aparecem logo abaixo do estado (antes ficavam no fim da página, fora da vista). A fileira de métricas virou uma linha sob o estado: última sincronização e alterações na fila. Dispositivo e pastas são duas seções, cada uma com **Gerenciar**. Saíram "Selecionado para espelhamento", a contagem de arquivos registrados e a nota de rodapé das estimativas, que virou dica sobre a barra de espaço (os valores estimados continuam marcados com ≈).
+- **Pastas:** uma linha por pasta com destino, arquivos e tamanho. Um só **Detalhes** reúne caminhos, itens ignorados e a prévia dos arquivos da origem (antes eram dois expansores).
+- **Local da cópia:** opções em rádio sempre fiéis à escolha atual: **Nova pasta no dispositivo (recomendado)**, **Raiz do dispositivo, sem criar pasta** e a pasta escolhida. **Escolher pasta existente…** e **Mais opções** substituem o expansor "Outro local", que repetia uma opção.
+- **Barra lateral:** sem título de seção e sem o rodapé "Espelhamento local"; o estado no rodapé abre a Visão geral.
+
+## 1.2.2 — 2026-12-11
+
+- A ejeção normal do destino exige pausa global e que a transferência tenha terminado. O Mirror avisa quando recusa a ejeção. A pausa permanece após reconectar.
+
+## 1.2.1 — 2026-12-11
+
+- A aba Pastas mostra uma prévia expansível dos arquivos na origem, com caminhos relativos, atualização manual e acesso pelo Finder.
+
+## 1.2.0 — 2026-12-11
+
+- Configuração em ordem de dispositivo, origem e local da cópia, com a lista de dispositivos na Visão geral.
+- Criação de pasta exclusiva com nome escolhido e modo de raiz direta com registro de propriedade e proteção contra conflitos.
+- Filtros, caminhos e controles avançados recolhidos nas outras abas.
+
 ## 1.1.1 — 2026-12-10 (origem primeiro e ícone)
 
 - Início orienta **Adicionar pasta de origem**, inclusive sem dispositivo selecionado. Sem origem configurada, a tela não sugere uma falha de conexão.

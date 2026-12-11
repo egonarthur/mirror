@@ -16,6 +16,7 @@ public struct DestinationContext: Sendable, Hashable {
     /// Canonical path of the one folder a job may change (1.0.5). Nil only for device-level contexts (marker,
     /// temporary files), whose area is the Mirror folder.
     public var managedPath: String?
+    var rootOwnership: RootOwnership?
 
     public init(volumePath: String, rootPath: String, deviceID: Int32, caps: FileSystemCapabilities, markerToken: UUID? = nil) {
         self.volumePath = volumePath
@@ -104,6 +105,10 @@ public enum DestinationGuard {
 
     /// Inside the context's area, or one of the device's internal directories (identity marker, temporary files).
     static func isAllowed(_ real: String, _ ctx: DestinationContext) -> Bool {
+        if let ownership = ctx.rootOwnership {
+            if real == ctx.internalDirectory || real == ctx.temporaryDirectory { return true }
+            return (try? ownership.verifyPath(real)) != nil
+        }
         let area = ctx.area
         if real == area || real.hasPrefix(area + "/") { return true }
         return real == ctx.internalDirectory || real == ctx.temporaryDirectory
@@ -113,6 +118,10 @@ public enum DestinationGuard {
     /// its ancestors) nor inside the internal directory: a mirror pass there would delete the device's identity.
     public static func verifyManagedArea(_ ctx: DestinationContext) throws(SyncFailure) {
         guard let m = ctx.managedPath else { return }
+        if let ownership = ctx.rootOwnership {
+            guard m == ctx.volumeRealPath, ownership.volume == m else { throw guardFailure("invalid root ownership context") }
+            return
+        }
         let vol = ctx.volumeRealPath
         let k = { (p: String) in DestinationLayout.key(p) }
         guard k(m).hasPrefix(k(vol) + "/") else { throw guardFailure("managed folder not below the volume root: \(m)") }
@@ -133,6 +142,7 @@ public enum DestinationGuard {
     /// `path` itself (not followed) must be on the destination device and its parent inside the root.
     public static func verifyItem(_ path: String, _ ctx: DestinationContext) throws(SyncFailure) {
         try verifyDirectory((path as NSString).deletingLastPathComponent, ctx)
+        if let ownership = ctx.rootOwnership { try ownership.verifyPath(path) }
         // The managed folder itself is never an item to delete, move or change.
         if let real = realPath(path), real == ctx.area { throw guardFailure("the managed folder itself: \(path)") }
         var st = stat()
@@ -155,6 +165,7 @@ extension DestinationContext {
     /// Where a folder's copy lives on this device (not yet resolved): legacy associations stay at
     /// `<Mirror>/<destinationName>`; associations with an explicit destination are relative to the volume root.
     public func destination(of folder: FolderMapping) -> String {
+        if folder.mirrorsVolumeRoot == true { return volumeRealPath }
         if let rel = folder.destinationPath { return volumeRealPath + "/" + rel }
         return rootPath + "/" + folder.destinationName
     }

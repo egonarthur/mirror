@@ -56,7 +56,7 @@ struct RootView: View {
             } else {
                 NavigationSplitView {
                     List(selection: $model.section) {
-                        Section("Espelhamento") {
+                        Section {
                             ForEach(AppSection.allCases.filter { $0 != .settings }) { section in
                                 Label(section.title, systemImage: section.symbol)
                                     .badge(badge(for: section)).tag(section)
@@ -111,14 +111,16 @@ private struct SidebarStatus: View {
                 Label(device.volume?.name ?? device.name, systemImage: "externaldrive").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
             }
             HStack(spacing: 8) {
-            SnapshotStatusSymbol(snapshot: model.snapshot, size: 14)
-            Text(Presentation.statusTitle(model.snapshot))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(Presentation.setupStep(model.snapshot) == nil ? 1 : 2)
-            Spacer(minLength: 0)
+                SnapshotStatusSymbol(snapshot: model.snapshot, size: 14)
+                Text(Presentation.statusTitle(model.snapshot))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(Presentation.setupStep(model.snapshot) == nil ? 1 : 2)
+                Spacer(minLength: 0)
             }
-            Text("Espelhamento local").font(.caption2).foregroundStyle(.tertiary)
         }
+        .contentShape(Rectangle())
+        .onTapGesture { model.section = .overview }
+        .help("Abrir a Visão geral")
     }
 }

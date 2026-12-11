@@ -16,6 +16,8 @@ public struct FolderMapping: Codable, Sendable, Identifiable, Hashable {
     /// Identity of the managed folder on the device when the app created or adopted it ("inode:birthtime-ns").
     /// A folder found with another identity was replaced outside the app: nothing is changed in it (1.0.5).
     public var destinationStamp: String?
+    /// Explicit opt-in: ownership is per top-level item, never the whole volume.
+    public var mirrorsVolumeRoot: Bool?
     /// User-defined exclusion patterns (glob). See `ExclusionMatcher`.
     public var exclusions: [String]
     public var isPaused: Bool
@@ -41,11 +43,11 @@ public struct FolderMapping: Codable, Sendable, Identifiable, Hashable {
     public var isActive: Bool { !isPaused && awaitingAuthorization != true }
     public var isAwaitingAuthorization: Bool { awaitingAuthorization == true }
     /// The destination as shown in messages: relative to the device for explicit destinations, the folder's name otherwise.
-    public var relativeDestinationForDisplay: String { destinationPath ?? destinationName }
+    public var relativeDestinationForDisplay: String { mirrorsVolumeRoot == true ? "Raiz do dispositivo" : destinationPath ?? destinationName }
 
     /// Destination of this folder relative to the volume root.
     public func relativeDestination(rootName: String) -> String {
-        destinationPath ?? (rootName + "/" + destinationName)
+        mirrorsVolumeRoot == true ? "" : destinationPath ?? (rootName + "/" + destinationName)
     }
 }
 
@@ -136,16 +138,18 @@ public struct VolumeMarker: Codable, Sendable, Hashable {
         /// Identity of the folder's directory on this device (1.0.5), so that a configuration moved to another
         /// device and back still recognizes it.
         public var destinationStamp: String?
+        public var mirrorsVolumeRoot: Bool?
 
-        public init(id: UUID, destinationName: String, sourcePath: String, destinationPath: String? = nil, destinationStamp: String? = nil) {
+        public init(id: UUID, destinationName: String, sourcePath: String, destinationPath: String? = nil, destinationStamp: String? = nil, mirrorsVolumeRoot: Bool? = nil) {
             self.id = id
             self.destinationName = destinationName
             self.sourcePath = sourcePath
             self.destinationPath = destinationPath
             self.destinationStamp = destinationStamp
+            self.mirrorsVolumeRoot = mirrorsVolumeRoot
         }
 
-        public func relativeDestination(rootName: String) -> String { destinationPath ?? (rootName + "/" + destinationName) }
+        public func relativeDestination(rootName: String) -> String { mirrorsVolumeRoot == true ? "" : destinationPath ?? (rootName + "/" + destinationName) }
     }
     public var app: String
     public var formatVersion: Int

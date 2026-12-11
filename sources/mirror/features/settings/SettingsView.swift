@@ -36,54 +36,48 @@ struct SettingsView: View {
                 .onChange(of: appearance) { _, v in model.preferences.appearance = v; model.applyAppearance() }
             }
 
-            Section {
-                Picker("Verificação complementar", selection: $interval) {
-                    ForEach(Preferences.reconcileChoices, id: \.self) { m in Text(intervalLabel(m)).tag(m) }
+            Section("Segurança das cópias") {
+                Toggle("Confirmar exclusões em grande quantidade", isOn: $policy.enabled)
+                DisclosureGroup("Limites de confirmação") {
+                    Stepper("Mais de \(Fmt.count(policy.maxFiles)) arquivos", value: $policy.maxFiles, in: 100...100_000, step: 100)
+                        .disabled(!policy.enabled)
+                    Picker("Ou mais de", selection: $policy.maxFraction) {
+                        Text("25% da pasta").tag(0.25)
+                        Text("50% da pasta").tag(0.5)
+                        Text("75% da pasta").tag(0.75)
+                    }.disabled(!policy.enabled)
+                    Text("Exclusões normais são aplicadas automaticamente. Quantidades fora do comum pedem sua confirmação.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .onChange(of: interval) { _, v in model.preferences.reconcileIntervalMinutes = v; model.preferencesChanged() }
-                Toggle("Verificar a integridade do conteúdo semanalmente", isOn: $weeklyAudit)
-                    .onChange(of: weeklyAudit) { _, v in model.preferences.weeklyAudit = v }
+            }.onChange(of: policy) { _, value in if loaded { model.service?.setMassDeletionPolicy(value) } }
+
+            Section("Integridade") {
+                Toggle("Conferir as cópias semanalmente", isOn: $weeklyAudit)
+                    .onChange(of: weeklyAudit) { _, value in model.preferences.weeklyAudit = value }
                 HStack {
-                    Text(model.snapshot.lastAudit.map { "Última verificação: \(Fmt.relative($0).lowercased())" } ?? "Nenhuma verificação realizada")
+                    Text(model.snapshot.lastAudit.map { "Última conferência: \(Fmt.relative($0).lowercased())" } ?? "Nenhuma conferência realizada")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button(model.snapshot.auditRunning ? "Verificando…" : "Verificar agora") { model.runAudit() }
+                    Button(model.snapshot.auditRunning ? "Conferindo…" : "Conferir agora") { model.runAudit() }
                         .disabled(model.snapshot.auditRunning || model.snapshot.device?.isConnected != true)
                 }
-            } header: {
-                Text("Sincronização")
-            } footer: {
-                Text("As alterações são copiadas em segundos. A verificação complementar confere todas as pastas periodicamente, para o caso de algum evento do sistema ter sido perdido. A verificação de integridade compara o conteúdo dos arquivos e corrige cópias divergentes.")
             }
-
             Section {
-                Toggle("Pedir confirmação antes de exclusões em grande quantidade", isOn: $policy.enabled)
-                Stepper("Limite: \(Fmt.count(policy.maxFiles)) arquivos", value: $policy.maxFiles, in: 100...100_000, step: 100)
-                    .disabled(!policy.enabled)
-                Picker("Ou mais de", selection: $policy.maxFraction) {
-                    Text("25% da pasta").tag(0.25)
-                    Text("50% da pasta").tag(0.5)
-                    Text("75% da pasta").tag(0.75)
+                DisclosureGroup("Ajustes avançados") {
+                    Picker("Revisar todas as pastas", selection: $interval) {
+                        ForEach(Preferences.reconcileChoices, id: \.self) { minutes in Text(intervalLabel(minutes)).tag(minutes) }
+                    }.onChange(of: interval) { _, value in model.preferences.reconcileIntervalMinutes = value; model.preferencesChanged() }
+                    Picker("Manter histórico", selection: $retention) {
+                        ForEach(Preferences.retentionChoices, id: \.self) { days in Text("\(days) dias").tag(days) }
+                    }.onChange(of: retention) { _, value in model.preferences.activityRetentionDays = value }
+                    Text("As alterações já são detectadas automaticamente. A revisão periódica é uma conferência adicional.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .disabled(!policy.enabled)
-            } header: {
-                Text("Proteção")
-            } footer: {
-                Text("Exclusões normais do dia a dia acontecem automaticamente. A confirmação só é pedida quando uma quantidade fora do comum de arquivos deixaria de existir no espelho.")
-            }
-            .onChange(of: policy) { _, v in if loaded { model.service?.setMassDeletionPolicy(v) } }
-
-            Section("Histórico") {
-                Picker("Manter histórico por", selection: $retention) {
-                    ForEach(Preferences.retentionChoices, id: \.self) { d in Text("\(d) dias").tag(d) }
+                DisclosureGroup("Sobre o Mirror") {
+                    LabeledContent("Versão", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "desenvolvimento")
+                    Text("Espelhamento local, sem contas ou coleta de dados. Seus originais ficam no Mac e as cópias são arquivos comuns no dispositivo.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .onChange(of: retention) { _, v in model.preferences.activityRetentionDays = v }
-            }
-
-            Section("Sobre") {
-                LabeledContent("Versão", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "desenvolvimento")
-                Text("O Mirror funciona 100% offline. Não usa internet, contas, servidores nem coleta dados. Os arquivos no dispositivo ficam em pastas comuns, acessíveis pelo Finder mesmo sem o aplicativo.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

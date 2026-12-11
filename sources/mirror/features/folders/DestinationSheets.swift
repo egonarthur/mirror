@@ -30,7 +30,7 @@ enum DeviceFolderPicker {
 
 /// Where to put copies: the Mirror folder (recommended), the device root, or a folder chosen by the user.
 enum DestinationOption: Hashable {
-    case mirror, root, custom(String)
+    case mirror, root, custom(String), newFolder(String), flatRoot
 
     init(base: String, rootName: String) {
         self = base == rootName ? .mirror : base.isEmpty ? .root : .custom(base)
@@ -40,38 +40,79 @@ enum DestinationOption: Hashable {
         switch self {
         case .mirror: return rootName
         case .root: return ""
-        case .custom(let rel): return rel
+        case .custom(let rel), .newFolder(let rel): return rel
+        case .flatRoot: return ""
         }
     }
 
     var isCustom: Bool { if case .custom = self { return true }; return false }
 }
 
-/// The three choices plus "Escolher…" for another folder.
+/// Everyday choices as radio buttons; an existing folder and the legacy layouts stay one click away.
+/// The selected radio always describes the option that will be used.
 private struct DestinationOptionPicker: View {
     @Binding var option: DestinationOption
     var rootName: String
     var volumePath: String
     var volumeName: String
+    var sourceName: String? = nil
+
+    private var newFolderOption: DestinationOption {
+        if case .newFolder = option { return option }
+        return .newFolder(sourceName ?? "Espelho")
+    }
+
+    private var choices: [DestinationOption] {
+        var list: [DestinationOption] = sourceName != nil ? [newFolderOption, .flatRoot] : [.mirror, .root]
+        if !list.contains(option) { list.append(option) }
+        return list
+    }
+
+    private func label(_ o: DestinationOption) -> String {
+        switch o {
+        case .newFolder: return "Nova pasta no dispositivo (recomendado)"
+        case .flatRoot: return "Raiz do dispositivo, sem criar pasta"
+        case .mirror: return sourceName != nil ? "Dentro da pasta \(rootName)" : "Dentro da pasta \(rootName) (recomendado)"
+        case .root: return sourceName != nil ? "Pasta com o nome da origem na raiz" : "Uma pasta por origem na raiz"
+        case .custom(let rel): return "Pasta escolhida: " + rel
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("", selection: $option) {
-                Text("Dentro da pasta \(rootName) (recomendado)").tag(DestinationOption.mirror)
-                Text("Na raiz de \(volumeName)").tag(DestinationOption.root)
-                if case .custom(let rel) = option {
-                    Text("Em \(volumeName)/\(rel)").tag(option)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            if sourceName == nil {
+                Text("Cada origem ficará em uma pasta com o seu nome.").font(.callout).foregroundStyle(.secondary)
             }
-            .pickerStyle(.radioGroup)
-            .labelsHidden()
-            Button("Escolher outra pasta…") {
-                DeviceFolderPicker.pick(volumePath: volumePath, message: "Escolha ou crie a pasta do dispositivo que vai receber a cópia.") { rel in
-                    guard let rel else { NSSound.beep(); return }
-                    option = DestinationOption(base: rel, rootName: rootName)
-                }
+            Picker("Local da cópia", selection: $option) {
+                ForEach(choices, id: \.self) { Text(label($0)).tag($0) }
+            }.pickerStyle(.radioGroup).labelsHidden()
+            if case .newFolder(let name) = option {
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("Nome da pasta", text: Binding(get: { name }, set: { option = .newFolder($0) }))
+                        .textFieldStyle(.roundedBorder).accessibilityLabel("Nome da nova pasta no dispositivo")
+                    Text("Será criada em \(volumeName). Só essa pasta será gerenciada.").font(.caption).foregroundStyle(.secondary)
+                }.padding(.leading, 20)
             }
-            .buttonStyle(.link)
+            if option == .flatRoot {
+                Text("Os arquivos ficarão soltos no dispositivo. Arquivos que já existem nele serão preservados; nomes em conflito ficam pendentes.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 20)
+            }
+            HStack(spacing: 16) {
+                Button("Escolher pasta existente…") {
+                    DeviceFolderPicker.pick(volumePath: volumePath, message: "Escolha uma pasta do dispositivo para receber a cópia.") { rel in
+                        guard let rel else { NSSound.beep(); return }
+                        option = rel.isEmpty && sourceName != nil ? .flatRoot : DestinationOption(base: rel, rootName: rootName)
+                    }
+                }.buttonStyle(.link)
+                if sourceName != nil {
+                    Menu("Mais opções") {
+                        Button("Dentro da pasta \(rootName)") { option = .mirror }
+                        Button("Pasta com o nome da origem na raiz") { option = .root }
+                    }
+                    .menuStyle(.borderlessButton).fixedSize()
+                }
+            }.font(.callout)
         }
     }
 }
@@ -84,7 +125,7 @@ struct PlanRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Label("\((plan.sourcePath as NSString).lastPathComponent) · Mac", systemImage: "laptopcomputer").font(.callout.weight(.medium)).lineLimit(2)
             if !plan.displayPath.isEmpty {
-                Label("→ " + plan.relativePath, systemImage: "externaldrive")
+                Label("→ " + (plan.contentsAtVolumeRoot ? "Raiz do dispositivo · arquivos soltos" : plan.relativePath), systemImage: "externaldrive")
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(plan.displayPath)
             }
@@ -93,6 +134,7 @@ struct PlanRow: View {
     }
 
     private var stateText: String {
+        if plan.contentsAtVolumeRoot { return "Os demais arquivos do dispositivo serão preservados." }
         switch plan.state {
         case .willCreate: return "A pasta será criada."
         case .empty: return "A pasta existe e está vazia."
@@ -173,24 +215,30 @@ struct AddFoldersSheet: View {
     @State private var estimate: SourceEstimate?
     @State private var accepted = false
     @State private var loaded = false
+    @State private var replanTask: Task<Void, Never>?
 
     private var device: DeviceSnapshot? { model.snapshot.device }
     private var rootName: String { device?.rootName ?? "Mirror" }
-    private var choice: DestinationChoice { DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom) }
+    private var choice: DestinationChoice {
+        if option == .flatRoot { return DestinationChoice(base: "", contentsAtVolumeRoot: true) }
+        if case .newFolder(let name) = option { return DestinationChoice(base: name.trimmingCharacters(in: .whitespacesAndNewlines), direct: true, createFolder: true) }
+        return DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom)
+    }
     private var needsConsent: Bool { plans.contains(where: \.needsConsent) }
     private var canConfirm: Bool {
-        !planning && !plans.isEmpty && plans.allSatisfy { $0.problem == nil } && (!needsConsent || accepted)
+        !(option == .newFolder("")) && !planning && !plans.isEmpty && plans.allSatisfy { $0.problem == nil } && (!needsConsent || accepted)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+            SetupSteps(current: 3)
             Text(request.paths.count == 1 ? "Onde espelhar esta pasta?" : "Onde espelhar estas \(request.paths.count) pastas?")
                 .font(.title3.weight(.semibold))
 
             if let device, let vol = device.volume {
-                DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name)
+                DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name, sourceName: request.paths.count == 1 ? (request.paths[0] as NSString).lastPathComponent : nil)
                     .disabled(!device.isConnected)
                 if option.isCustom && request.paths.count == 1 {
                     Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct)
@@ -200,7 +248,7 @@ struct AddFoldersSheet: View {
 
             Divider()
             VStack(alignment: .leading, spacing: 10) {
-                Text("Destino final").font(.headline)
+                Text("Resultado").font(.headline)
                 if planning {
                     ProgressView().controlSize(.small)
                 } else {
@@ -226,7 +274,7 @@ struct AddFoldersSheet: View {
             HStack {
                 Spacer()
                 Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(plans.adoptsOccupiedFolder ? "Gerenciar esta pasta" : "Espelhar") {
+                Button(plans.adoptsOccupiedFolder ? "Gerenciar esta pasta" : "Iniciar espelhamento") {
                     model.addFolders(request.paths.map { FolderRequest(path: $0, choice: choice, acceptExisting: accepted) })
                     dismiss()
                 }
@@ -240,14 +288,26 @@ struct AddFoldersSheet: View {
                 option = p.option; direct = p.direct; plans = p.plans; estimate = p.estimate; accepted = p.accepted; planning = false
                 return
             }
-            option = DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
+            option = request.paths.count == 1 && device?.defaultFolder == rootName ? .newFolder((request.paths[0] as NSString).lastPathComponent) : DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
             loaded = true
             replan()
             model.estimateSources(request.paths) { estimate = $0 }
         }
         .onChange(of: device?.isConnected) { _, _ in replan() }
-        .onChange(of: option) { _, _ in if !option.isCustom { direct = false }; replan() }
+        .onChange(of: device?.volume?.id) { _, _ in replan() }
+        .onChange(of: option) { _, _ in
+            guard loaded else { return }
+            if !option.isCustom { direct = false }
+            replanTask?.cancel()
+            planning = true; accepted = false
+            replanTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                replan()
+            }
+        }
         .onChange(of: direct) { _, _ in replan() }
+        .onDisappear { replanTask?.cancel() }
     }
 
     private func replan() {
@@ -304,13 +364,18 @@ struct ChangeDestinationSheet: View {
     @State private var reuse = true
     @State private var error: String?
     @State private var loaded = false
+    @State private var replanTask: Task<Void, Never>?
 
     private var device: DeviceSnapshot? { model.snapshot.device }
     private var authorizing: Bool { folder.status == .awaitingAuthorization }
     private var rootName: String { device?.rootName ?? "Mirror" }
-    private var choice: DestinationChoice { DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom) }
+    private var choice: DestinationChoice {
+        if option == .flatRoot { return DestinationChoice(base: "", contentsAtVolumeRoot: true) }
+        if case .newFolder(let name) = option { return DestinationChoice(base: name.trimmingCharacters(in: .whitespacesAndNewlines), direct: true, createFolder: true) }
+        return DestinationChoice(base: option.base(rootName: rootName), direct: direct && option.isCustom)
+    }
     private var canConfirm: Bool {
-        guard let p = plan?.plan, !planning else { return false }
+        guard let p = plan?.plan, !planning, option != .newFolder("") else { return false }
         return p.problem == nil && (!p.needsConsent || accepted)
     }
 
@@ -325,7 +390,7 @@ struct ChangeDestinationSheet: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let device, let vol = device.volume {
-                DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name)
+                DestinationOptionPicker(option: $option, rootName: rootName, volumePath: vol.path, volumeName: vol.name, sourceName: folder.name)
                     .disabled(!device.isConnected)
                 if option.isCustom {
                     Toggle("Espelhar diretamente nesta pasta (sem criar uma subpasta)", isOn: $direct).font(.callout)
@@ -379,13 +444,25 @@ struct ChangeDestinationSheet: View {
                 option = p.option; direct = p.direct; plan = p.change; accepted = p.accepted; planning = false
                 return
             }
-            option = DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
+            option = device?.defaultFolder == rootName ? .newFolder(folder.name) : DestinationOption(base: device?.defaultFolder ?? rootName, rootName: rootName)
             loaded = true
             replan()
         }
         .onChange(of: device?.isConnected) { _, _ in replan() }
-        .onChange(of: option) { _, _ in if !option.isCustom { direct = false }; replan() }
+        .onChange(of: device?.volume?.id) { _, _ in replan() }
+        .onChange(of: option) { _, _ in
+            guard loaded else { return }
+            if !option.isCustom { direct = false }
+            replanTask?.cancel()
+            planning = true; accepted = false
+            replanTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                replan()
+            }
+        }
         .onChange(of: direct) { _, _ in replan() }
+        .onDisappear { replanTask?.cancel() }
     }
 
     private func replan() {

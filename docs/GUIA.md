@@ -10,7 +10,7 @@ O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD
 
 ## 1. Instalar
 
-1. Dê dois cliques em **Mirror-1.1.1.dmg**. Abre uma janela com o **Mirror** e um atalho para
+1. Dê dois cliques em **Mirror-1.2.2.dmg**. Abre uma janela com o **Mirror** e um atalho para
    **Aplicativos**.
 2. Arraste o **Mirror** para **Aplicativos**.
 3. Ejete a imagem de instalação: no Finder, botão ⏏ ao lado de **Mirror** na barra lateral.
@@ -29,34 +29,19 @@ Apple. Isso acontece, por exemplo, quando o `.dmg` foi baixado ou recebido por A
 uma única vez: **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o Mirror e
 clique em **Abrir Mesmo Assim**.
 
-## 3. Adicionar a pasta de origem
+## 3. Selecionar o dispositivo e a origem
 
-1. Na primeira abertura, clique em **Adicionar pasta de origem…**.
-2. Escolha uma ou mais pastas do Mac no seletor nativo.
-
-Você pode adicionar a origem antes de escolher um dispositivo. O Mirror guarda essa escolha, inclusive
-se você fechar e reabrir o app. Nada é copiado nesta etapa. A tela seguinte orienta a escolha do destino.
-
-Também é possível adicionar origens em **Pastas**, mesmo sem dispositivo escolhido. Quando um destino
-já está configurado, a associação continua passando pela escolha e confirmação da pasta de destino.
-
-## 4. Escolher o destino e autorizar
-
-1. Conecte o SSD ou HD e clique em **Escolher dispositivo de destino…** na Visão geral, ou use **Dispositivos**.
+1. Abra a **Visão geral**. Os USBs, SSDs e HDs disponíveis aparecem nessa tela.
 2. Selecione o dispositivo e confirme **Usar este dispositivo**.
-3. Em **Autorizar…**, escolha onde a cópia de cada origem deve ficar e confirme a autorização.
+3. Clique em **Adicionar pasta de origem…** e escolha a pasta do Mac.
 
-O Mirror cria no dispositivo uma pasta chamada **Mirror**, onde guarda a identificação e, por padrão,
-as cópias. Adicionar uma origem e conectar ou escolher um dispositivo **não** autoriza a cópia por si só.
-Somente as pastas autorizadas são gerenciadas; o restante do dispositivo é preservado.
+## 4. Definir onde ficam as cópias
 
-O dispositivo é reconhecido pela identidade interna, não pelo nome. Os destinos disponíveis são:
+- **Nova pasta no dispositivo (recomendado)** permite informar o nome da pasta exclusiva no dispositivo.
+- **Raiz do dispositivo, sem criar pasta** coloca o conteúdo da origem no primeiro nível do dispositivo. O Mirror gerencia os itens que ele criou e preserva itens preexistentes. Se houver um nome em conflito, a cópia daquele item fica pendente. Esse modo aceita uma única associação por dispositivo.
+- **Escolher pasta existente…** usa uma pasta que já está no dispositivo. **Mais opções** mantém a pasta Mirror e a pasta com o nome da origem na raiz.
 
-- **Dentro da pasta Mirror** (recomendado): `/Volumes/SSD/Mirror/Projetos`.
-- **Na raiz do dispositivo**: `/Volumes/SSD/Projetos`.
-- **Escolher outra pasta…**: qualquer pasta do dispositivo, que você também pode criar ali mesmo. A
-  cópia fica numa subpasta com o nome da pasta do Mac, ou, se você marcar **Espelhar diretamente nesta
-  pasta**, na própria pasta escolhida.
+Confirme **Iniciar espelhamento** para autorizar a associação.
 
 O caminho final de cada cópia, o tamanho estimado e o espaço livre aparecem antes de qualquer cópia.
 
@@ -137,24 +122,15 @@ ausente, ele nunca afirma isso.
 
 ## 7. Ejetar o dispositivo com segurança
 
-Ejete como qualquer disco: botão ⏏ no Finder, arrastar para o Lixo ou Utilitário de Disco.
-**Não é preciso pausar nem encerrar o Mirror antes.**
+1. Clique em **Pausar sincronização** no Mirror. A pausa cancela a transferência em andamento e conserva a última cópia completa do arquivo.
+2. Aguarde o fim da transferência e ejete pelo Finder ou Utilitário de Disco.
+3. Após reconectar, clique em **Retomar sincronização**.
 
-Ao receber o pedido de ejeção, o Mirror:
-- para de agendar operações no dispositivo;
-- interrompe a cópia em andamento. O arquivo que estava sendo copiado mantém a versão anterior
-  completa;
-- libera o dispositivo para o macOS ejetar;
-- registra **"… ejetado"** em **Atividade** e mostra **Dispositivo ejetado**, sem alerta e sem
-  notificação.
-
-Se outro app estiver usando o disco, o macOS avisa e o disco continua conectado. Nesse caso o Mirror
-volta a usá-lo depois de alguns segundos.
+Se pedir a ejeção antes de pausar ou enquanto a operação ainda estiver terminando, o Mirror recusa a ejeção normal e mostra como prosseguir.
 
 ## 8. Desconectar e reconectar o SSD
 
-**Reconectar:** basta plugar. O Mirror reconhece o dispositivo, confere a identidade dele, compara tudo
-e copia o que mudou enquanto ele estava fora. Não é preciso clicar em nada.
+Ao reconectar, o Mirror reconhece o dispositivo. Se a sincronização estiver pausada, ela aguarda **Retomar sincronização**.
 
 **Remover o cabo sem ejetar:** evite, porque o próprio macOS avisa "Disco não ejetado corretamente" e o
 sistema de arquivos do dispositivo pode ser danificado. Se acontecer, o Mirror:
@@ -246,12 +222,14 @@ Se reinstalar o Mirror, escolher o mesmo dispositivo e adicionar de novo as mesm
 **Reutilizar cópia**, sem copiar tudo outra vez.
 
 
-## Interface da versão 1.1.1
+## Interface da versão 1.2.0
 
-- **Visão geral:** o título vem do estado real do serviço. “Última passada” indica a passada mais recente de uma pasta, e não garante que todas estejam atualizadas. O percentual é do arquivo atual.
+- **Visão geral:** o título vem do estado real do serviço. Logo abaixo, “Última sincronização” indica a passada mais recente de uma pasta (não garante que todas estejam atualizadas) e quantas alterações estão na fila. Itens que precisam de atenção aparecem logo depois do estado, antes do progresso, do dispositivo e das pastas. O percentual é do arquivo atual. Valores com ≈ são estimados; a explicação aparece ao parar o ponteiro sobre a barra de espaço.
 - **Dispositivos:** separa conexão, seleção e autorização por pasta; um dispositivo apenas conectado não recebe cópias. A pasta padrão e o identificador ficam nesta área.
-- **Pastas:** origem → destino, caminhos completos expansíveis e autorização acessível na própria linha.
+- **Pastas:** uma linha por pasta com destino, quantidade de arquivos e tamanho. **Detalhes** mostra os caminhos completos, os itens ignorados e os arquivos da origem. A autorização fica acessível na própria linha.
 - **Atividade:** registros por dia, busca e filtros. Selecione um registro e use **Ver detalhes…** (ou dê dois cliques) para consultar caminhos e informações técnicas. A exportação continua no menu da barra de ferramentas.
 - **Ajustes:** preferências gerais, integridade, proteção de exclusões e retenção do histórico.
 
 A barra de armazenamento usa estimativas já fornecidas pelas sincronizações. Ao desconectar o dispositivo, ela deixa de exibir valores como se fossem atuais. Nenhuma varredura extra é feita para alimentar a interface.
+
+Na aba **Pastas**, abra **Detalhes › Ver arquivos da origem** para conferir os nomes e caminhos relativos no Mac. Use **Atualizar lista** após mudanças ou **Abrir origem no Finder** para ver todo o conteúdo. A prévia considera os itens ignorados e é limitada a até 250 entradas. O indicador de sincronização fica acima da lista.

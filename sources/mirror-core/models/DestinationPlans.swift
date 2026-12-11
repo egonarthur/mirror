@@ -7,10 +7,14 @@ public struct DestinationChoice: Sendable, Hashable {
     /// Mirror directly into `base` (one source only; `base` itself becomes the managed folder). Otherwise the
     /// copy goes to a subfolder of `base` named after the source.
     public var direct: Bool
+    public var contentsAtVolumeRoot: Bool
+    public var createFolder: Bool
 
-    public init(base: String? = nil, direct: Bool = false) {
+    public init(base: String? = nil, direct: Bool = false, contentsAtVolumeRoot: Bool = false, createFolder: Bool = false) {
         self.base = base
         self.direct = direct
+        self.contentsAtVolumeRoot = contentsAtVolumeRoot
+        self.createFolder = createFolder
     }
 
     public static let deviceDefault = DestinationChoice()
@@ -31,6 +35,7 @@ public struct DestinationPlan: Sendable, Hashable, Identifiable {
         case invalid(String)
     }
 
+    public var contentsAtVolumeRoot = false
     public var id: String { sourcePath }
     /// Canonical source path (as typed when the source itself is invalid).
     public var sourcePath: String
