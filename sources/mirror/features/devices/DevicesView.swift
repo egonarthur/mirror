@@ -1,112 +1,49 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
+/// The chosen device only: its space, how it is recognized, its options. Choosing another device happens in
+/// the "Trocar dispositivo" sheet; folders are managed in Pastas.
 struct DevicesView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmForget = false
-
-    private var otherVolumes: [VolumeInfo] {
-        model.snapshot.availableVolumes.filter { volume in
-            guard let current = model.snapshot.device?.volume else { return true }
-            if let uuid = current.uuid { return volume.uuid != uuid }
-            return volume.path != current.path
-        }
-    }
+    @State private var showTechnical = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: WorkspaceLayout.section) {
-                WorkspaceHeading(title: "Dispositivos")
-                if let device = model.snapshot.device {
-                    DeviceCard()
-                    HStack(spacing: 12) {
-                        Button("Trocar dispositivo…") { model.showDeviceSetup = true }
+            VStack(alignment: .leading, spacing: 0) {
+                PageHeader(title: "Dispositivo", subtitle: "Onde as cópias ficam guardadas") {
+                    if model.snapshot.device != nil {
                         Menu {
+                            Button("Atualizar informações") { model.refreshVolumes() }
+                            Divider()
                             Button("Remover seleção…", role: .destructive) { confirmForget = true }
-                        } label: {
-                            Label("Mais ações do dispositivo", systemImage: "ellipsis.circle")
-                                .labelStyle(.iconOnly)
+                        } label: { Image(systemName: "ellipsis") }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .frame(width: 30, height: 28)
+                            .background(MirrorPalette.surface, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(MirrorPalette.line))
+                            .help("Mais ações")
+                        Button { model.showDeviceSetup = true } label: {
+                            Label { Text("Trocar dispositivo") } icon: { MirrorGlyph(.drive, size: 13) }
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(model.choosingDevice)
-                    if let problem = device.problem {
-                        Label(problem.message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Divider()
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Pastas neste dispositivo").font(.headline)
-                        let awaiting = model.snapshot.folders.filter { $0.status == .awaitingAuthorization }
-                        if model.snapshot.folders.isEmpty {
-                            Button("Adicionar pasta de origem…") { model.beginAddFolders() }.disabled(!device.isConnected)
-                        } else {
-                            Text("\(model.snapshot.folders.filter { $0.destinationPath != nil }.count) de \(model.snapshot.folders.count) pastas autorizadas").foregroundStyle(.secondary)
-                            ForEach(awaiting) { folder in
-                                HStack {
-                                    Label(folder.name, systemImage: "lock").lineLimit(1).truncationMode(.middle)
-                                    Spacer()
-                                    Button("Autorizar…") { model.changingDestination = folder }.disabled(!device.isConnected)
-                                }
-                            }
-                            Button("Gerenciar pastas") { model.section = .folders }.buttonStyle(.link)
-                        }
-                    }
-                    Divider()
-                    DisclosureGroup("Opções do dispositivo") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        LabeledContent("Pasta padrão", value: device.defaultFolder.isEmpty ? "Pasta da origem na raiz" : device.defaultFolder)
-                        HStack {
-                            Button("Alterar pasta padrão…") {
-                                guard let path = device.volume?.path else { return }
-                                DeviceFolderPicker.pick(volumePath: path, message: "Escolha a pasta padrão para novas cópias.") { relative in
-                                    if let relative { model.setDefaultFolder(relative) } else { NSSound.beep() }
-                                }
-                            }.disabled(!device.isConnected)
-                            if device.defaultFolder != device.rootName { Button("Usar \(device.rootName)") { model.setDefaultFolder(nil) } }
-                        }
-                    DisclosureGroup("Detalhes do dispositivo") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let volume = device.volume {
-                                LabeledContent("Formato", value: volume.fileSystemDescription)
-                                if let note = volume.capabilities.limitationNote {
-                                    Text(note).foregroundStyle(.secondary)
-                                }
-                                if let uuid = volume.uuid { LabeledContent("Identificador", value: uuid).textSelection(.enabled) }
-                                LabeledContent("Localização", value: volume.path).textSelection(.enabled)
-                            }
-                            if let root = device.rootPath {
-                                Button("Abrir pasta de controle no Finder") { Finder.open(root) }
-                            }
-                        }.font(.caption).padding(.top, 8)
-                    }
-                    }.padding(.top, 10)
-                    }
-                    if !otherVolumes.isEmpty {
-                        Divider()
-                        DisclosureGroup("Outros dispositivos conectados") {
-                            DeviceSelectionList(includeCurrent: false).padding(.top, 8)
-                        }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        WorkspaceEmptyState(
-                            title: "Selecione o dispositivo externo",
-                            symbol: "externaldrive.badge.plus",
-                            message: "Escolha o USB, SSD ou HD que vai receber as cópias."
-                        )
-                        DeviceSelectionList()
+                        .buttonStyle(MirrorButtonStyle())
+                        .disabled(model.choosingDevice)
                     }
                 }
-
-            }.workspaceColumn()
-        }
-        .toolbar {
-            if model.snapshot.device != nil && otherVolumes.isEmpty {
-                Button("Atualizar", systemImage: "arrow.clockwise") { model.refreshVolumes() }
+                Group {
+                    if let device = model.snapshot.device {
+                        content(device)
+                    } else {
+                        VStack(alignment: .leading, spacing: 14) {
+                            WorkspaceEmptyState(title: "Selecione o dispositivo externo", symbol: "externaldrive.badge.plus",
+                                                message: "Escolha o USB, SSD ou HD que vai receber as cópias.")
+                            DeviceSelectionList().frame(maxWidth: 640)
+                        }
+                    }
+                }
+                .padding(.horizontal, WorkspaceLayout.inset)
+                .padding(.bottom, WorkspaceLayout.inset)
             }
         }
         .alert("Remover a seleção deste dispositivo?", isPresented: $confirmForget) {
@@ -115,5 +52,128 @@ struct DevicesView: View {
         } message: {
             Text("O espelhamento será interrompido. As pastas de origem e as cópias existentes serão mantidas.")
         }
+    }
+
+    @ViewBuilder private func content(_ device: DeviceSnapshot) -> some View {
+        let awaiting = model.snapshot.folders.filter { $0.status == .awaitingAuthorization }
+        VStack(alignment: .leading, spacing: WorkspaceLayout.gap) {
+            if let problem = device.problem {
+                NoticeBox(title: "Verificação necessária", message: problem.message)
+            }
+            if !awaiting.isEmpty {
+                NoticeBox(glyph: .shield, title: awaiting.count == 1 ? "1 pasta aguarda autorização neste dispositivo"
+                                                                      : "\(awaiting.count) pastas aguardam autorização neste dispositivo",
+                          message: "Nada é copiado para ele antes disso.") {
+                    Button("Ver pastas") { model.section = .folders }
+                }
+            }
+            Card { overview(device) }
+            Card(title: "Configuração") {
+                CardRow(title: "Pasta padrão para novas cópias",
+                        detail: device.defaultFolder.isEmpty ? "Pasta com o nome da origem, na raiz" : device.defaultFolder) {
+                    HStack(spacing: 6) {
+                        if device.defaultFolder != device.rootName {
+                            Button("Usar \(device.rootName)") { model.setDefaultFolder(nil) }
+                        }
+                        Button("Alterar…") {
+                            guard let path = device.volume?.path else { return }
+                            DeviceFolderPicker.pick(volumePath: path, message: "Escolha a pasta padrão para novas cópias.") { relative in
+                                if let relative { model.setDefaultFolder(relative) } else { NSSound.beep() }
+                            }
+                        }
+                        .disabled(!device.isConnected)
+                    }
+                    .buttonStyle(MirrorButtonStyle(compact: true))
+                }
+                CardDivider()
+                CardRow(title: "Reconhecimento", detail: "Pela identidade do volume. Outro disco com o mesmo nome não é usado.") {
+                    MirrorGlyph(.shield, size: 18).foregroundStyle(device.problem == nil ? MirrorPalette.success : MirrorPalette.warning)
+                }
+            }
+            if let volume = device.volume {
+                Card(title: "Detalhes técnicos") {
+                    Button {
+                        withAnimation(Motion.expand) { showTechnical.toggle() }
+                    } label: {
+                        HStack {
+                            Text(showTechnical ? "Ocultar detalhes" : "Formato, identificador e localização")
+                                .font(.system(size: 12))
+                                .foregroundStyle(MirrorPalette.muted)
+                            Spacer()
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(MirrorPalette.muted)
+                                .rotationEffect(.degrees(showTechnical ? 180 : 0))
+                        }
+                        .padding(.horizontal, WorkspaceLayout.rowInset).frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverHighlight()
+                    Collapsible(expanded: showTechnical) {
+                        VStack(spacing: 0) {
+                            CardDivider()
+                            CardRow(title: "Formato", detail: [volume.fileSystemDescription, volume.capabilities.limitationNote].compactMap { $0 }.joined(separator: ". "))
+                            if let uuid = volume.uuid {
+                                CardDivider()
+                                CardRow(title: "Identificador do volume", detail: uuid, mono: true)
+                            }
+                            CardDivider()
+                            CardRow(title: "Localização", detail: volume.path, mono: true)
+                            if let root = device.rootPath {
+                                CardDivider()
+                                CardRow(title: "Área de controle do Mirror", detail: Fmt.path(root), mono: true) {
+                                    Button("Abrir no Finder") { Finder.open(root) }.buttonStyle(MirrorButtonStyle(compact: true))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Name, state and space, the heart of the page.
+    private func overview(_ device: DeviceSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 14) {
+                MirrorGlyph(.drive, size: 34, lineWidth: 1.2).foregroundStyle(MirrorPalette.text)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.volume?.name ?? device.name).font(.system(size: 17, weight: .semibold)).tracking(-0.4)
+                    Text(formatLine(device)).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted)
+                }
+                Spacer()
+                HStack(spacing: 6) {
+                    StatusDot(kind: device.isConnected ? (device.problem == nil ? .success : .attention) : .outlined, size: 7)
+                    Text(Presentation.connectionLabel(model.snapshot))
+                }
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(MirrorPalette.canvas, in: Capsule())
+                .overlay(Capsule().strokeBorder(MirrorPalette.line))
+            }
+            .padding(18)
+            Hairline()
+            VStack(alignment: .leading, spacing: 12) {
+                if device.isConnected, let volume = device.volume {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(Fmt.bytes(volume.availableCapacity)).font(.system(size: 28, weight: .medium)).tracking(-1)
+                        Text("disponíveis de \(Fmt.bytes(volume.totalCapacity))").font(.system(size: 12)).foregroundStyle(MirrorPalette.muted)
+                    }
+                    .monospacedDigit()
+                    if let storage = device.storage { StorageBar(storage: storage) }
+                    else { CapacityBar(used: volume.usedCapacity, total: volume.totalCapacity) }
+                } else {
+                    Text(model.snapshot.deviceEjected ? "Ejetado com segurança. Conecte-o para continuar de onde parou."
+                                                       : "Conecte o dispositivo para ver o espaço disponível.")
+                        .font(.system(size: 12)).foregroundStyle(MirrorPalette.muted)
+                }
+            }
+            .padding(18)
+        }
+    }
+
+    private func formatLine(_ d: DeviceSnapshot) -> String {
+        guard let v = d.volume else { return "Aguardando conexão" }
+        return [v.fileSystemDescription, Fmt.bytes(v.totalCapacity), v.isReadOnly ? "Somente leitura" : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }

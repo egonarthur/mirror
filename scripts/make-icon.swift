@@ -1,4 +1,6 @@
 // Deterministic vector artwork rendered by AppKit; no fonts, external assets or user data.
+// The mark: two glass bands crossing in an X over a dimmer horizontal bow, joined by a light at the center
+// (same geometry as MarkGeometry in sources/mirror/components/Identity.swift, 1000 × 770 design space).
 // Usage: swift scripts/make-icon.swift <output-dir>
 import AppKit
 
@@ -7,8 +9,31 @@ let iconset = outDir + "/AppIcon.iconset"
 try? FileManager.default.removeItem(atPath: iconset)
 try FileManager.default.createDirectory(atPath: iconset, withIntermediateDirectories: true)
 
-func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat = 1) -> NSColor {
-    NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
+func gray(_ white: CGFloat, _ alpha: CGFloat = 1) -> CGColor {
+    CGColor(srgbRed: white, green: white, blue: white, alpha: alpha)
+}
+
+let design = CGSize(width: 1000, height: 770)
+let bands: [[CGPoint]] = [
+    [CGPoint(x: 190, y: 75), CGPoint(x: 800, y: 495), CGPoint(x: 800, y: 690), CGPoint(x: 190, y: 270)],
+    [CGPoint(x: 800, y: 75), CGPoint(x: 800, y: 270), CGPoint(x: 190, y: 690), CGPoint(x: 190, y: 495)],
+]
+let bows: [[CGPoint]] = [
+    [CGPoint(x: 70, y: 245), CGPoint(x: 540, y: 395), CGPoint(x: 70, y: 545)],
+    [CGPoint(x: 930, y: 245), CGPoint(x: 930, y: 545), CGPoint(x: 450, y: 395)],
+]
+let center = CGPoint(x: 495, y: 383)
+
+/// Rounded polygon mapped into `rect` (design y grows downward; Core Graphics y grows upward).
+func polygon(_ pts: [CGPoint], radius: CGFloat, in rect: CGRect) -> CGPath {
+    let k = rect.width / design.width
+    let map = { (p: CGPoint) in CGPoint(x: rect.minX + p.x * k, y: rect.maxY - p.y * k) }
+    let m = pts.map(map)
+    let path = CGMutablePath()
+    path.move(to: CGPoint(x: (m[m.count - 1].x + m[0].x) / 2, y: (m[m.count - 1].y + m[0].y) / 2))
+    for i in 0..<m.count { path.addArc(tangent1End: m[i], tangent2End: m[(i + 1) % m.count], radius: radius * k) }
+    path.closeSubpath()
+    return path
 }
 
 func render(_ px: Int) -> Data {
@@ -20,39 +45,72 @@ func render(_ px: Int) -> Data {
     defer { NSGraphicsContext.restoreGraphicsState() }
     let ctx = NSGraphicsContext.current!.cgContext
     let s = CGFloat(px)
+    let small = px <= 64
     ctx.setAllowsAntialiasing(true)
-    let tileRect = NSRect(x: s * 0.09, y: s * 0.09, width: s * 0.82, height: s * 0.82)
-    let tile = NSBezierPath(roundedRect: tileRect, xRadius: s * 0.184, yRadius: s * 0.184)
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.025,
-                  color: color(0.02, 0.06, 0.16, 0.28).cgColor)
-    NSGradient(colors: [color(0.15, 0.35, 0.77), color(0.055, 0.14, 0.37)])!.draw(in: tile, angle: -78)
-    ctx.setShadow(offset: .zero, blur: 0, color: nil)
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    // A quiet rim gives the tile definition on both light and dark desktops.
-    color(1, 1, 1, 0.17).setStroke()
-    tile.lineWidth = max(0.5, s * 0.0015)
-    tile.stroke()
+    // Tile: near-black, lit from the top, with a quiet rim for light and dark desktops.
+    let tileRect = CGRect(x: s * 0.09, y: s * 0.09, width: s * 0.82, height: s * 0.82)
+    let tile = CGPath(roundedRect: tileRect, cornerWidth: s * 0.184, cornerHeight: s * 0.184, transform: nil)
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.025, color: gray(0, 0.35))
+    ctx.addPath(tile); ctx.setFillColor(gray(0.03)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addPath(tile); ctx.clip()
+    let tileGradient = CGGradient(colorsSpace: space, colors: [gray(0.17), gray(0.055), gray(0.015)] as CFArray, locations: [0, 0.55, 1])!
+    ctx.drawLinearGradient(tileGradient, start: CGPoint(x: tileRect.midX, y: tileRect.maxY), end: CGPoint(x: tileRect.midX, y: tileRect.minY), options: [])
+    let sheen = CGGradient(colorsSpace: space, colors: [gray(1, 0.10), gray(1, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(sheen, startCenter: CGPoint(x: tileRect.midX + s * 0.16, y: tileRect.maxY), startRadius: 0,
+                           endCenter: CGPoint(x: tileRect.midX + s * 0.16, y: tileRect.maxY), endRadius: s * 0.55, options: [])
+    ctx.restoreGState()
+    ctx.addPath(tile); ctx.setStrokeColor(gray(1, 0.16)); ctx.setLineWidth(max(0.5, s * 0.0015)); ctx.strokePath()
 
-    let stroke = max(1.25, s * 0.034)
-    let corner = s * 0.060
-    let backRect = NSRect(x: s * 0.413, y: s * 0.254, width: s * 0.333, height: s * 0.363)
-    let back = NSBezierPath(roundedRect: backRect, xRadius: corner, yRadius: corner)
-    color(0.31, 0.72, 0.97, 0.16).setFill()
-    back.fill()
-    color(0.43, 0.81, 1).setStroke()
-    back.lineWidth = stroke
-    back.stroke()
+    // Mark, centered and slightly above the middle (optical center).
+    let markWidth = s * (small ? 0.66 : 0.60)
+    let markRect = CGRect(x: s / 2 - markWidth / 2, y: s * 0.515 - markWidth * design.height / design.width / 2,
+                          width: markWidth, height: markWidth * design.height / design.width)
+    let k = markRect.width / design.width
+    let stroke = max(small ? 1.1 : 1, (small ? 34 : 22) * k)
 
-    // The source pane sits in front of its echo. No bidirectional arrows or literal hardware.
-    let frontRect = NSRect(x: s * 0.254, y: s * 0.395, width: s * 0.333, height: s * 0.363)
-    let front = NSBezierPath(roundedRect: frontRect, xRadius: corner, yRadius: corner)
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.022,
-                  color: color(0.015, 0.04, 0.12, 0.32).cgColor)
-    NSGradient(colors: [color(0.16, 0.34, 0.67), color(0.10, 0.23, 0.48)])!.draw(in: front, angle: -90)
-    ctx.setShadow(offset: .zero, blur: 0, color: nil)
-    color(0.96, 0.985, 1).setStroke()
-    front.lineWidth = stroke
-    front.stroke()
+    // Back bow: dim glass.
+    for poly in bows {
+        let path = polygon(poly, radius: 26, in: markRect)
+        ctx.saveGState()
+        ctx.addPath(path); ctx.clip()
+        let fill = CGGradient(colorsSpace: space, colors: [gray(0.20, 0.9), gray(0.08, 0.9)] as CFArray, locations: [0, 1])!
+        ctx.drawLinearGradient(fill, start: CGPoint(x: markRect.minX, y: markRect.maxY), end: CGPoint(x: markRect.maxX, y: markRect.minY), options: [])
+        ctx.restoreGState()
+        ctx.addPath(path); ctx.setStrokeColor(gray(0.55, small ? 0.8 : 0.6)); ctx.setLineWidth(stroke * 0.9); ctx.setLineJoin(.round); ctx.strokePath()
+    }
+
+    // Front bands: dark glass with a bright silver rim.
+    for poly in bands {
+        let path = polygon(poly, radius: 30, in: markRect)
+        ctx.saveGState()
+        ctx.addPath(path); ctx.clip()
+        let fill = CGGradient(colorsSpace: space, colors: [gray(0.13, 0.92), gray(0.02, 0.92)] as CFArray, locations: [0, 1])!
+        ctx.drawLinearGradient(fill, start: CGPoint(x: markRect.midX, y: markRect.maxY), end: CGPoint(x: markRect.midX, y: markRect.minY), options: [])
+        ctx.restoreGState()
+    }
+    // Light where the bands cross, drawn before the rims so the edges stay crisp.
+    let c = CGPoint(x: markRect.minX + center.x * k, y: markRect.maxY - center.y * k)
+    let glow = CGGradient(colorsSpace: space, colors: [gray(1, 0.85), gray(1, 0.28), gray(1, 0)] as CFArray, locations: [0, 0.35, 1])!
+    ctx.saveGState()
+    ctx.scaleBy(x: 1, y: 1)
+    for poly in bands { ctx.addPath(polygon(poly, radius: 30, in: markRect)) }
+    ctx.clip()
+    ctx.drawRadialGradient(glow, startCenter: c, startRadius: 0, endCenter: c, endRadius: markRect.width * 0.30, options: [])
+    ctx.restoreGState()
+    let rim = CGGradient(colorsSpace: space, colors: [gray(0.98), gray(0.72), gray(0.92)] as CFArray, locations: [0, 0.5, 1])!
+    for poly in bands {
+        ctx.saveGState()
+        ctx.addPath(polygon(poly, radius: 30, in: markRect))
+        ctx.setLineWidth(stroke); ctx.setLineJoin(.round)
+        ctx.replacePathWithStrokedPath(); ctx.clip()
+        ctx.drawLinearGradient(rim, start: CGPoint(x: markRect.minX, y: markRect.maxY), end: CGPoint(x: markRect.maxX, y: markRect.minY), options: [])
+        ctx.restoreGState()
+    }
 
     return rep.representation(using: .png, properties: [:])!
 }

@@ -63,8 +63,8 @@ aconteceu internamente e ajuda a diagnosticar.
 2. Com a barra de progresso andando, **arranque o cabo** do dispositivo.
 3. Aguarde 30 s. Reconecte.
 
-**Esperado:** em poucos segundos o estado vira **Dispositivo desconectado** (ícone cinza, sem alerta
-vermelho, sem pedir nada). O macOS pode avisar "Disco não ejetado corretamente" — isso é normal. Após
+**Esperado:** em poucos segundos o estado vira **<nome> desconectado** (marcador vazado, sem aviso,
+sem pedir nada). O número central mostra **—**, nunca 100%. O macOS pode avisar "Disco não ejetado corretamente" — isso é normal. Após
 reconectar: **Sincronizando** e depois **Tudo sincronizado**, sem você clicar em nada. Conferência: `IGUAL`;
 pasta `tmp` vazia.
 
@@ -296,7 +296,7 @@ O macOS **pode** pedir de novo as permissões de pastas (assinatura *ad hoc*). R
 - no passo 5, o Mirror avisa que `Pessoal` já tem arquivos, sugere uma subpasta e não faz nada sem a
   sua confirmação;
 - `Pessoal/foto.txt` e `leia-me.txt` continuam intactos;
-- a Visão geral mostra a barra de espaço: Mirror, outros e livre, com valores estimados.
+- a aba Dispositivo mostra a barra de espaço: Mirror, outros e livre, com valores estimados.
 
 **Falha se:**
 - algo fora das pastas escolhidas for alterado;
@@ -351,8 +351,9 @@ executados pelo desenvolvimento: as telas foram conferidas só por renderizaçã
    - Confirme. A cópia antiga em `Destinos/MirrorTeste4` permanece.
 7. **Finder:** menu (⋯) › **Abrir pasta original no Finder** e **Abrir pasta espelhada no Finder**.
    - Esperado: abrem a pasta do Mac e a pasta no dispositivo (o novo destino).
-8. **Espaço:** durante a primeira cópia de uma pasta grande, a Visão geral mostra **Usado pelo
-   Mirror** crescendo, além de **Falta copiar** e **Livre após concluir**.
+8. **Espaço:** durante a primeira cópia de uma pasta grande, a aba Dispositivo mostra a parte do
+   **Mirror** crescendo, além de **Falta copiar** e **livre ao concluir**. A Visão geral mostra o
+   percentual da primeira cópia, a velocidade e o tempo restante.
 
 **Falha se:** algo for criado ao cancelar, uma pasta com arquivos for usada sem a marcação de
 autorização, ou um caminho exibido diferir do real.
@@ -371,6 +372,25 @@ Requer dois dispositivos de teste (`TESTE` e `TESTE2`) e **nenhum** deles pode s
      sincronizado** sem recopiar tudo.
 
 **Falha se:** algo for copiado para um dispositivo sem autorização da pasta, ou o pen-drive for alterado.
+
+---
+
+## M19 — Pasta em alteração contínua (1.5.0)
+
+Use uma pasta de teste (nunca uma pasta pessoal) já sincronizada no dispositivo `TESTE`.
+1. No Terminal, gere alterações contínuas por 10 minutos dentro dela, por exemplo:
+   `for i in {1..600}; do for d in {1..10}; do mkdir -p d$d; echo $i > d$d/f$i.txt; done; sleep 1; done`
+   - Esperado: nos primeiros minutos a pasta sincroniza como sempre. Depois de cerca de 6 minutos aparece
+     **Em alteração contínua**, com o horário da próxima cópia, e o histórico registra o início.
+     As cópias param de acontecer a cada poucos segundos.
+2. Enquanto o comando roda, clique em **Sincronizar** na pasta.
+   - Esperado: ela é copiada na hora e volta a esperar.
+3. Deixe o comando terminar.
+   - Esperado: cerca de 2 minutos depois, o histórico registra que as alterações pararam, a pasta é
+     copiada e chega a **Tudo sincronizado**, com todos os arquivos no dispositivo.
+
+**Falha se:** algum arquivo deixar de chegar ao dispositivo depois da calma, algo for apagado no destino
+sem ter sido apagado no Mac, ou a pasta ficar em alteração contínua com o Mac parado.
 
 ---
 

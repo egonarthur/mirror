@@ -97,6 +97,17 @@ public struct StorageSummary: Sendable, Hashable {
     public var sourcesBytes: Int64
     /// Extra space still needed by copies not yet complete (estimate).
     public var pendingEstimate: Int64
+    /// First copies not yet complete, by folder: bytes already written and size of the source (estimates).
+    public var firstCopies: [UUID: FirstCopyProgress] = [:]
+
+    public struct FirstCopyProgress: Sendable, Hashable {
+        public var copied: Int64
+        public var total: Int64
+        public init(copied: Int64, total: Int64) {
+            self.copied = copied
+            self.total = total
+        }
+    }
 
     public init(capacity: Int64, free: Int64, managedEstimate: Int64, otherEstimate: Int64, sourcesBytes: Int64, pendingEstimate: Int64) {
         self.capacity = capacity

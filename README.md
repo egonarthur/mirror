@@ -3,27 +3,70 @@
 Mantém uma cópia sempre atualizada de pastas do Mac em um SSD, HD ou pen-drive.
 Funciona 100% offline: sem conta, sem nuvem, sem servidor, sem telemetria.
 
-## Para que serve
+Os arquivos ficam no disco externo como arquivos comuns, na mesma estrutura de pastas, e abrem pelo
+Finder em qualquer computador, mesmo sem o Mirror.
 
-Para ter, num disco externo, um espelho fiel das pastas importantes. Os arquivos ficam como arquivos
-comuns, na mesma estrutura de pastas, e abrem pelo Finder em qualquer computador, mesmo sem o Mirror.
+## Download
+
+Baixe o arquivo `Mirror-<versão>.dmg` na página de
+[versões publicadas](https://github.com/egonarthur/mirror/releases/latest).
+
+**Requisitos:** macOS 14 (Sonoma) ou posterior, em Mac com Apple Silicon (M1 ou mais novo).
+
+### Instalação
+
+1. Abra o DMG e arraste o **Mirror** para **Aplicativos**.
+2. Abra o Mirror. Na primeira vez o macOS avisa que não pode verificar o app, porque ele não é assinado
+   por um desenvolvedor registrado na Apple. Feche o aviso e libere em
+   **Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim**. Isso só é preciso uma vez.
+3. Siga a configuração: escolha as pastas do Mac, o disco externo e onde cada cópia fica nele.
+
+Para atualizar, arraste a versão nova e escolha **Substituir**. Configurações, histórico e cópias são
+mantidos.
+
+**Conferir o download (opcional).** Cada versão publica o arquivo `.dmg.sha256`. No Terminal:
+
+```sh
+shasum -a 256 Mirror-<versão>.dmg   # deve ser igual ao conteúdo do .sha256
+```
 
 ## Como funciona
 
-1. **Dispositivo:** escolha o disco externo que vai receber as cópias.
-2. **Origem:** adicione as pastas do Mac.
+1. **Origem:** adicione as pastas do Mac.
+2. **Dispositivo:** escolha o disco externo que vai receber as cópias.
 3. **Destino:** decida onde cada cópia fica no disco: numa pasta nova (recomendado), numa pasta
    existente ou direto na raiz.
 
-A partir daí, o Mirror copia cada criação, alteração, renomeação e exclusão em segundos. Ele roda na
-barra de menus, retoma sozinho depois de desconexões e repouso e, se você quiser, abre ao iniciar a sessão.
+A partir daí, o Mirror copia cada criação, alteração, renomeação e exclusão em poucos segundos. Ele fica
+na barra de menus, retoma sozinho depois de desconexões e do repouso e, se você quiser, abre ao iniciar a
+sessão.
+
+### A interface
+
+| Área | O que mostra |
+|---|---|
+| **Visão geral** | Estado geral, fluxo Mac → dispositivo com progresso, velocidade e tempo restante, e o que precisa da sua decisão |
+| **Pastas** | Uma linha por pasta. Clique para ver um resumo (origem, destino, última sincronização) e as ações |
+| **Dispositivo** | O disco escolhido: conexão, espaço usado pelas cópias e pelos demais arquivos, pasta padrão |
+| **Atividade** | Histórico por dia, com busca, filtros e exportação |
+| **Ajustes** | Início com a sessão, notificações, tema, proteção contra exclusões em massa, verificação semanal |
+
+Cores discretas indicam o estado: verde para concluído, amarelo para algo que pede atenção, vermelho
+para erro. Tema claro e escuro, ou automático.
+
+### Pastas em alteração contínua
+
+Quando uma pasta recebe muitas alterações seguidas por vários minutos (um build, uma exportação de
+vídeo, um app regravando muitos arquivos), o Mirror deixa de copiar a cada poucos segundos. Ele espera as
+alterações pararem e, enquanto isso, sincroniza a pasta no máximo uma vez por hora. Tudo é automático, e
+**Sincronizar** continua copiando na hora quando você pedir.
 
 ## Garantias
 
 - **O Mac só é lido.** Nada é alterado, movido ou apagado nele. A cópia vai sempre do Mac para o
   dispositivo, nunca o contrário.
 - **Só as pastas autorizadas são tocadas.** O restante do dispositivo fica intacto. Conectar um disco não
-  autoriza nada.
+  autoriza nada, e um outro disco com o mesmo nome nunca é usado.
 - **Indisponível não é apagado.** Disco desconectado, pasta sem permissão ou arquivo ainda na nuvem
   nunca viram exclusão na cópia.
 - **Exclusões em grande quantidade esperam a sua confirmação** (ativado por padrão).
@@ -39,30 +82,27 @@ barra de menus, retoma sozinho depois de desconexões e repouso e, se você quis
 - Não sincroniza nos dois sentidos.
 - Usa um dispositivo de destino por vez.
 
-## Instalação
+## Privacidade
 
-Requer macOS 14 ou posterior em Mac com Apple Silicon.
+O Mirror não acessa a internet. Não há conta, servidor, atualização automática nem coleta de dados.
+Configuração, histórico e registros ficam só no seu Mac, em `~/Library/Application Support/Mirror`.
+O app usa apenas bibliotecas do macOS, sem dependências externas.
 
-1. Gere o instalador (veja abaixo) e abra `dist/Mirror-<versão>.dmg`.
-2. Arraste o Mirror para **Aplicativos**. Para atualizar, escolha **Substituir**: configurações, histórico
-   e cópias são mantidos.
-3. Na primeira abertura o macOS bloqueia o app, que não é assinado por um desenvolvedor registrado na
-   Apple. Libere em **Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim**.
+## Compilar a partir do código
 
-Passo a passo completo, uso diário e desinstalação: [docs/GUIA.md](docs/GUIA.md).
-
-## Desenvolvimento
-
-Não precisa de Xcode, só das Command Line Tools.
+Não precisa de Xcode, só das Command Line Tools (`xcode-select --install`).
 
 ```sh
 swift build                    # compila
 scripts/test.sh                # testes
 scripts/test.sh --disk         # + testes com imagens de disco APFS e exFAT descartáveis
-scripts/make-dmg.sh --rebuild  # gera build/Mirror.app e dist/Mirror-<versão>.dmg, já verificados
+scripts/build-app.sh           # gera build/Mirror.app
+scripts/make-dmg.sh --rebuild  # gera build/Mirror.app e dist/Mirror-<versão>.dmg (+ .sha256), verificados
 ```
 
 Os testes nunca tocam dados reais: cada um usa pastas temporárias e imagens de disco próprias.
+O código fica em três partes: `sources/mirror-core` (motor de sincronização, sem interface),
+`sources/mirror-presentation` (regras de exibição) e `sources/mirror` (app SwiftUI).
 Regras do projeto: [CLAUDE.md](CLAUDE.md).
 
 ## Documentação
@@ -70,6 +110,7 @@ Regras do projeto: [CLAUDE.md](CLAUDE.md).
 | Documento | Conteúdo |
 |---|---|
 | [GUIA](docs/GUIA.md) | Instalar, configurar, ejetar, atualizar e desinstalar |
+| [CHANGELOG](docs/changes/CHANGELOG.md) | O que mudou em cada versão |
 | [ARCHITECTURE](docs/architecture/ARCHITECTURE.md) | Decisões de projeto e seus motivos |
 | [SYNC_ENGINE](docs/architecture/SYNC_ENGINE.md) | Como a sincronização funciona |
 | [SECURITY](docs/architecture/SECURITY.md) | Proteções da origem e do destino |
@@ -78,5 +119,8 @@ Regras do projeto: [CLAUDE.md](CLAUDE.md).
 | [PRODUCT](docs/architecture/PRODUCT.md) · [REQUIREMENTS](docs/architecture/REQUIREMENTS.md) | Objetivo e requisitos |
 | [DEVELOPMENT](docs/development/DEVELOPMENT.md) · [BUILD](docs/development/BUILD.md) | Organização do código, compilação e assinatura |
 | [TESTING](docs/development/TESTING.md) · [HOMOLOGACAO](docs/development/HOMOLOGACAO.md) | Testes automáticos e roteiro de testes com hardware real |
-| [PERFORMANCE](docs/development/PERFORMANCE.md) | Desempenho medido |
-| [CHANGELOG](docs/changes/CHANGELOG.md) | Histórico de versões |
+
+## Licença
+
+Código aberto sob a [licença MIT](LICENSE): pode usar, copiar, modificar e distribuir, inclusive para fins
+comerciais, mantendo o aviso de copyright. O software é fornecido sem garantia.

@@ -25,7 +25,8 @@ enum ScreenRenderer {
             model.section = section
             model.serviceUnresponsive = name == "service-unresponsive"
             model.previewActivities = name == "activity-empty" ? [] : previewActivities(snapshot: snap)
-            render(RootView().environment(model).frame(width: 980, height: 680), size: NSSize(width: 980, height: 680), to: "\(dir)/\(name)\(suffix).png")
+            if name == "folders" || name == "partial" { model.selectedFolderID = snap.folders.count > 1 ? snap.folders[1].id : snap.folders.first?.id }
+            render(RootView().environment(model).frame(width: 1180, height: 780), size: NSSize(width: 1180, height: 780), to: "\(dir)/\(name)\(suffix).png")
         }
         if args.contains("--render-one") || args.contains("--render-benchmark") { exit(0) }
         for (name, snap, section) in samples() {
@@ -34,7 +35,7 @@ enum ScreenRenderer {
             model.section = section
             model.serviceUnresponsive = name == "service-unresponsive"
             model.previewActivities = name == "activity-empty" ? [] : previewActivities(snapshot: snap)
-            render(RootView().environment(model).frame(width: 760, height: 520), size: NSSize(width: 760, height: 520), to: "\(dir)/\(name)-compact\(suffix).png")
+            render(RootView().environment(model).frame(width: 860, height: 560), size: NSSize(width: 860, height: 560), to: "\(dir)/\(name)-compact\(suffix).png")
         }
         if let requestedSample {
             if ["first-use", "source-added", "initial-disconnected"].contains(requestedSample),
@@ -74,11 +75,11 @@ enum ScreenRenderer {
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         host.layoutSubtreeIfNeeded()
-        // Capture only this process's fixture window. No desktop or other application's content.
-        guard let cg = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution]) else {
-            fatalError("Não foi possível capturar a janela isolada de validação.")
+        // Draws only this process's fixture view: no screen capture, no other window's content.
+        guard let captured = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            fatalError("Não foi possível desenhar a janela isolada de validação.")
         }
-        let captured = NSBitmapImageRep(cgImage: cg)
+        host.cacheDisplay(in: host.bounds, to: captured)
         do {
             guard let png = captured.representation(using: .png, properties: [:]) else { fatalError("PNG indisponível") }
             try png.write(to: URL(fileURLWithPath: path))
@@ -272,8 +273,13 @@ enum ScreenRenderer {
             f.status = index == 1 ? .initialCopy : .pending
             return f
         }
-        firstCopy.device?.storage = StorageSummary(capacity: vol.totalCapacity, free: vol.availableCapacity, managedEstimate: 1_200_000_000,
-                                                   otherEstimate: 386_800_000_000, sourcesBytes: 180_500_000_000, pendingEstimate: 179_300_000_000)
+        firstCopy.device?.storage = StorageSummary(capacity: vol.totalCapacity, free: vol.availableCapacity, managedEstimate: 54_800_000_000,
+                                                   otherEstimate: 333_200_000_000, sourcesBytes: 180_500_000_000, pendingEstimate: 125_700_000_000)
+        firstCopy.device?.storage?.firstCopies = [
+            firstCopy.folders[0].id: .init(copied: 42_000_000_000, total: 42_000_000_000),
+            firstCopy.folders[1].id: .init(copied: 12_800_000_000, total: 18_500_000_000),
+            firstCopy.folders[2].id: .init(copied: 0, total: 120_000_000_000)]
+        firstCopy.progress?.bytesInFlight = 300_000_000
         var waitingFile = synced
         waitingFile.overall = .waitingFile; waitingFile.message = "Aguardando o arquivo terminar de ser salvo."
         waitingFile.folders[0].status = .waitingFile; waitingFile.folders[0].issueCount = 1; waitingFile.pendingOperations = 1

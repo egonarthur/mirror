@@ -64,18 +64,29 @@ struct ActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            WorkspaceHeading(title: "Atividade")
-                .padding(.horizontal, WorkspaceLayout.inset)
-                .padding(.top, WorkspaceLayout.top)
-                .padding(.bottom, 8)
+            PageHeader(title: "Atividade", subtitle: "Histórico local de cópias, alterações e eventos do dispositivo") {
+                Menu {
+                    Button("Exportar histórico (CSV)…") { export(.csv) }
+                    Button("Exportar histórico (TXT)…") { export(.text) }
+                    Divider()
+                    Button("Exportar log técnico…") { exportTech() }
+                } label: { Text("Exportar") }
+                    .menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(MirrorPalette.surface, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(MirrorPalette.line))
+                Button { reload() } label: { Label { Text("Atualizar") } icon: { MirrorGlyph(.refresh, size: 13) } }
+                    .buttonStyle(MirrorButtonStyle())
+            }
+            Hairline()
             filterBar
-            Divider()
+            Hairline()
             list.frame(maxWidth: .infinity, maxHeight: .infinity)
             if selection != nil {
-                Divider()
+                Hairline()
                 HStack {
                     Spacer()
-                    Button("Ver detalhes…") { showDetail = true }
+                    Button("Ver detalhes…") { showDetail = true }.buttonStyle(MirrorButtonStyle())
                 }.padding(.horizontal, WorkspaceLayout.inset).padding(.vertical, 12)
             }
         }
@@ -83,22 +94,12 @@ struct ActivityView: View {
         .sheet(isPresented: $showDetail) {
             VStack(spacing: 0) {
                 detail
-                Divider()
-                HStack { Spacer(); Button("Fechar") { showDetail = false }.keyboardShortcut(.cancelAction) }.padding(16)
-            }.frame(width: 480, height: 500)
-        }
-        .toolbar {
-            ToolbarItem {
-                Menu {
-                    Button("Exportar histórico (CSV)…") { export(.csv) }
-                    Button("Exportar histórico (TXT)…") { export(.text) }
-                    Divider()
-                    Button("Exportar log técnico…") { exportTech() }
-                } label: { Label("Exportar", systemImage: "square.and.arrow.up") }
+                Hairline()
+                HStack { Spacer(); Button("Fechar") { showDetail = false }.keyboardShortcut(.cancelAction).buttonStyle(MirrorButtonStyle()) }.padding(16)
             }
-            ToolbarItem {
-                Button { reload() } label: { Label("Atualizar", systemImage: "arrow.clockwise") }
-            }
+            .frame(width: 480, height: 500)
+            .background(MirrorPalette.canvas)
+            .tint(MirrorPalette.accent)
         }
         .task(id: filter) { reload() }
         .task {
@@ -154,12 +155,15 @@ struct ActivityView: View {
                     ForEach(groups[day]!) { e in
                         ActivityRow(entry: e).tag(e.id)
                             .listRowInsets(WorkspaceLayout.rowInsets)
-                            .listRowSeparator(.hidden)
+                            .listRowSeparator(.visible)
+                            .listRowSeparatorTint(MirrorPalette.line)
                             .contextMenu { Button("Ver detalhes…") { selection = e.id; showDetail = true } }
                             .onTapGesture(count: 2) { selection = e.id; showDetail = true }
                     }
                 } header: {
-                    Text(Fmt.day(day))
+                    Text(Fmt.day(day).uppercased())
+                        .font(.system(size: 10)).tracking(0.6)
+                        .foregroundStyle(MirrorPalette.dim)
                         .padding(.leading, WorkspaceLayout.inset - 8)
                 }
             }
@@ -281,25 +285,36 @@ struct ActivityView: View {
 private struct ActivityRow: View {
     var entry: ActivityEntry
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(Fmt.time(entry.timestamp))
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
+        HStack(alignment: .center, spacing: 10) {
             Image(systemName: symbol)
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(tint)
-                .frame(width: 26, height: 26)
-                .background(MirrorPalette.surface, in: Circle())
+                .frame(width: 31, height: 31)
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tint == MirrorPalette.muted ? MirrorPalette.line : tint.opacity(0.5)))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(entry.message).lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.message).font(.system(size: 12, weight: entry.result == .failed ? .semibold : .medium)).lineLimit(2)
                 if let folder = entry.folderName, entry.kind != .info {
-                    Text(folder).font(.caption).foregroundStyle(.secondary)
+                    Text([folder, entry.size.map(Fmt.bytes)].compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 10)).foregroundStyle(MirrorPalette.muted)
                 }
             }
+            Spacer(minLength: 8)
+            Text(Fmt.time(entry.timestamp))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(MirrorPalette.muted)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 7)
+    }
+
+    /// Red for failures, amber for held deletions and waits, green for what completed well.
+    private var tint: Color {
+        if entry.result == .failed { return MirrorPalette.danger }
+        switch entry.kind {
+        case .deletionHeld: return MirrorPalette.warning
+        case .syncCompleted, .issueResolved, .deviceConnected, .deletionConfirmed: return entry.result == .completed || entry.result == .info ? MirrorPalette.success : MirrorPalette.muted
+        default: return MirrorPalette.muted
+        }
     }
 
     private var symbol: String {
@@ -323,22 +338,6 @@ private struct ActivityRow: View {
         case .deletionConfirmed: return "checkmark.shield"
         case .integrity: return "checkmark.shield"
         case .info: return "info.circle"
-        }
-    }
-
-    private var tint: Color {
-        switch entry.result {
-        case .failed: return .orange
-        case .interrupted: return .secondary
-        case .started: return .accentColor
-        default:
-            switch entry.kind {
-            case .deleted, .dirDeleted: return .secondary
-            case .issueResolved, .syncCompleted, .deviceConnected: return .green
-            case .deletionHeld: return .orange
-            case .waiting: return .secondary
-            default: return .secondary
-            }
         }
     }
 }

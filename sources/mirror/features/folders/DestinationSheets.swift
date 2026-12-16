@@ -110,7 +110,7 @@ struct PlanRow: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(plan.displayPath)
             }
-            Text(stateText).font(.caption).foregroundStyle(stateColor)
+            Text(stateText).font(.caption.weight(stateColor == MirrorPalette.muted ? .regular : .semibold)).foregroundStyle(stateColor)
         }
     }
 
@@ -127,9 +127,9 @@ struct PlanRow: View {
 
     private var stateColor: Color {
         switch plan.state {
-        case .willCreate, .empty: return .secondary
-        case .previousCopy: return .orange
-        case .occupied, .invalid: return .red
+        case .willCreate, .empty: return MirrorPalette.muted
+        case .previousCopy, .occupied: return MirrorPalette.warning
+        case .invalid: return MirrorPalette.danger
         }
     }
 }
@@ -145,7 +145,7 @@ private struct ConsentToggle: View {
             if let p = occupied, case .occupied(let n) = p.state {
                 Label("Esta pasta já tem \(Fmt.count(n)) \(n == 1 ? "item" : "itens") que não \(n == 1 ? "foi copiado" : "foram copiados") pelo Mirror.",
                       systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout.weight(.medium)).foregroundStyle(.orange)
+                    .font(.callout.weight(.semibold)).foregroundStyle(MirrorPalette.caution)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Se você continuar, o Mirror passa a **gerenciar** \(p.displayPath) como espelho da pasta do Mac:")
                     Text("• o conteúdo dela será mantido igual ao da origem;")
@@ -213,7 +213,7 @@ struct AddFoldersDestinationView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     SetupSteps(current: 3)
                     Text(request.paths.count == 1 ? "Onde espelhar esta pasta?" : "Onde espelhar estas \(request.paths.count) pastas?")
-                        .font(.largeTitle.weight(.semibold))
+                        .font(.system(size: 25, weight: .semibold)).tracking(-0.8)
                         .accessibilityAddTraits(.isHeader)
 
                     if device?.isConnected != true {
@@ -243,7 +243,7 @@ struct AddFoldersDestinationView: View {
                                         direct = suggestion.direct
                                         accepted = false
                                     }
-                                    .buttonStyle(.bordered).controlSize(.small)
+                                    .buttonStyle(MirrorButtonStyle(compact: true))
                                 }
                             }
                         }
@@ -255,10 +255,10 @@ struct AddFoldersDestinationView: View {
                 }
                 .workspaceColumn()
             }
-            Divider()
+            Hairline()
             HStack {
                 Spacer()
-                Button("Cancelar") { model.addRequest = nil }.keyboardShortcut(.cancelAction)
+                Button("Cancelar") { model.addRequest = nil }.keyboardShortcut(.cancelAction).buttonStyle(MirrorButtonStyle())
                 Button(plans.adoptsOccupiedFolder ? "Gerenciar esta pasta" : "Iniciar espelhamento") {
                     model.addFolders(request.paths.map { FolderRequest(path: $0, choice: choice, acceptExisting: accepted) })
                     model.addRequest = nil
@@ -339,7 +339,7 @@ private struct SpaceLine: View {
                 Text("Tamanho estimado: \(size) em \(Fmt.count(e.files)) arquivos\(free.map { " · Livre no dispositivo: \(Fmt.bytes($0))" } ?? "")")
                 if let free, e.bytes > free, !reusing {
                     Label("O espaço livre parece insuficiente para a primeira cópia.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .fontWeight(.semibold).foregroundStyle(MirrorPalette.caution)
                 }
             } else {
                 Text("Calculando o tamanho…")
@@ -421,13 +421,13 @@ struct ChangeDestinationSheet: View {
                 SpaceLine(estimate: SourceEstimate(files: folder.fileCount, bytes: p.sourceBytes, complete: true),
                           free: p.freeBytes, reusing: p.canReuseCopy && reuse)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).font(.caption.weight(.semibold)).foregroundStyle(MirrorPalette.danger) }
             }.padding(WorkspaceLayout.panelInset).frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(MirrorButtonStyle())
                 Button(plan?.plan.needsConsent == true && [plan!.plan].adoptsOccupiedFolder ? "Gerenciar esta pasta" : authorizing ? "Autorizar" : "Mudar destino") {
                     model.changeDestination(folder.id, choice, acceptExisting: accepted, reuseCopy: reuse && plan?.canReuseCopy == true) { e in
                         if let e { error = e } else { dismiss() }

@@ -87,7 +87,8 @@ final class ServiceHarness {
     let env: MirrorService.Environment
 
     init(healthInterval: TimeInterval = 2, deviceTimeout: TimeInterval = 30, limits: HealthMonitor.Limits = .standard,
-         debounce: TimeInterval = 0.5, maxDebounce: TimeInterval = 2, approveUnmounts: Bool = false) throws {
+         debounce: TimeInterval = 0.5, maxDebounce: TimeInterval = 2, approveUnmounts: Bool = false,
+         churn: ChurnMonitor.Limits = .standard) throws {
         base = DestinationGuard.realPath(NSTemporaryDirectory())! + "/mirror-it-" + UUID().uuidString
         source = base + "/Origem/Trabalho"
         try FileManager.default.createDirectory(atPath: source, withIntermediateDirectories: true)
@@ -98,10 +99,12 @@ final class ServiceHarness {
         let prefs = Preferences(defaults: UserDefaults(suiteName: suite)!)
         prefs.weeklyAudit = false
         let vl = volumes
-        env = MirrorService.Environment(supportDirectory: URL(fileURLWithPath: base + "/support"), preferences: prefs,
+        var e = MirrorService.Environment(supportDirectory: URL(fileURLWithPath: base + "/support"), preferences: prefs,
                                         observeSystemEvents: false, watchFiles: true, volumes: { vl.volumes() },
                                         debounce: debounce, maxDebounce: maxDebounce, healthInterval: healthInterval,
                                         deviceTimeout: deviceTimeout, healthLimits: limits, approveUnmounts: approveUnmounts)
+        e.churnLimits = churn
+        env = e
         service = try MirrorService(environment: env)
     }
 
@@ -233,6 +236,53 @@ struct DiskImageIntegrationTests {
 
         let kinds = Set(h.service.store.activities(ActivityFilter(limit: 1000)).map(\.kind))
         #expect(kinds.isSuperset(of: [.copied, .deleted, .deviceDisconnected, .deviceConnected, .syncResumed]))
+        h.service.stop()
+    }
+
+    @Test("1.5.0: pasta em alteração contínua espera a calma (ou a conferência periódica) e nada se perde", .timeLimit(.minutes(2)))
+    func continuousChanges() throws {
+        // Scaled-down limits (FSEvents delivers about one batch per second): 1 s slots, 3 active slots and 20 events
+        // in 10 s; calm after 4 s; check every 8 s.
+        let limits = ChurnMonitor.Limits(slot: 1, window: 10, minActiveSlots: 3, minEvents: 20, calm: 4, checkInterval: 8)
+        let h = try ServiceHarness(churn: limits)
+        let img = try DiskImage(fs: "APFS", name: "MirrorChurn-\(Int.random(in: 1000...9999))", in: h.base)
+        let mp = img.mountPath!
+        h.volumes.set([mp])
+        h.service.start()
+        h.write("base.txt", "base")
+        h.waitFor("not configured") { $0.overall == .notConfigured }
+        h.choose(mp)
+        #expect(h.add(h.source) == [.added(name: "Trabalho")])
+        let mirror = mp + "/Mirror/Trabalho"
+        h.waitFor("first copy") { $0.overall == .synced }
+
+        // A build-like stream: many directories changed every 0.25 s, for several seconds.
+        var n = 0
+        func burst() {
+            for d in 0..<8 { h.write("build/d\(d)/f\(n).o", "\(n)", age: 5) }
+            n += 1
+        }
+        // Keeps changing until the service recognizes it (bounded), then a little longer while held back.
+        var sawChanging = false
+        var recognizedAt: Date?
+        let limit = Date().addingTimeInterval(30)
+        while Date() < limit, recognizedAt.map({ Date().timeIntervalSince($0) < 4 }) ?? true {
+            burst()
+            Thread.sleep(forTimeInterval: 0.25)
+            if h.service.currentSnapshot().folders.first?.status == .changing {
+                sawChanging = true
+                recognizedAt = recognizedAt ?? Date()
+            }
+        }
+        #expect(sawChanging, "a sustained, large stream of changes is recognized")
+        // Held back, not lost: once the changes stop, everything written arrives on the device.
+        let snap = h.waitFor("settled and synced", timeout: 40) { $0.overall == .synced }
+        #expect(snap.folders.first?.status == .synced)
+        #expect(FileManager.default.fileExists(atPath: mirror + "/build/d7/f\(n - 1).o"), "last change mirrored")
+        #expect(FileManager.default.fileExists(atPath: mirror + "/base.txt"))
+        let activity = h.service.store.activities(ActivityFilter(limit: 500)).map(\.message)
+        #expect(activity.contains { $0.contains("alterada continuamente") }, "entering is recorded")
+        #expect(activity.contains { $0.contains("pararam") }, "leaving is recorded")
         h.service.stop()
     }
 

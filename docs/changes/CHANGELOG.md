@@ -2,6 +2,93 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.5.0 — 2026-12-16
+
+- Pastas em alteração contínua: quando uma pasta recebe muitas alterações seguidas por vários minutos
+  (um build, uma exportação, uma instalação, um app regravando muitos arquivos), o Mirror deixa de copiar
+  a cada poucos segundos. Ele espera as alterações pararem (2 minutos de calma) e, enquanto isso, sincroniza
+  a pasta no máximo uma vez por hora. A pasta aparece como **Em alteração contínua**, com o horário da
+  próxima cópia; o histórico registra o início e o fim. **Sincronizar** continua copiando na hora.
+- Automático, sem ajuste: alterações ocasionais (salvamentos de documentos) e picos curtos seguem como
+  antes, e a primeira cópia de uma pasta nunca espera. Nada é descartado nem apagado por causa da espera
+  (ARCHITECTURE D28).
+- Testes: regra do detector (pico curto, salvamentos ocasionais, fluxo contínuo, conferência periódica,
+  relógio voltando) e integração com imagem de disco (fluxo contínuo reconhecido; ao parar, tudo chega ao
+  dispositivo).
+- Instalador: janela do DMG na identidade nova (tela clara, linhas finas, seta metálica e a legenda
+  "Arraste o Mirror para Aplicativos").
+- Código: removidos componentes de interface que ficaram sem uso após o redesenho (`SectionHeader`,
+  `WorkspaceHeading`, `AttentionBanner`, `SnapshotStatusSymbol`); a compilação não tem mais avisos (o
+  renderizador de telas de desenvolvimento deixou de usar a captura de janela obsoleta).
+- Instalador: o disco do DMG volta a mostrar o ícone do Mirror. O Finder descartava o ícone do volume ao
+  gravar o layout da janela (já acontecia na 1.3.5); agora ele é reaplicado e conferido.
+- `make-dmg.sh`: a conferência do conteúdo do app não depende mais do idioma do Terminal (a ordenação
+  em português punha `_CodeSignature` antes das letras e recusava um app correto).
+- Código aberto sob a licença MIT (`LICENSE`).
+- README reescrito para quem baixa pelo GitHub: download, liberação na primeira abertura, conferência do
+  SHA-256, interface, garantias e privacidade.
+
+## 1.4.3 — 2026-12-16
+
+- Pastas: cada pasta fica numa linha compacta (tamanho, arquivos e destino). Ao abrir, aparece só um
+  resumo (origem, destino, última sincronização, itens ignorados) e as ações principais; o restante foi
+  para o menu **Mais**. A lista de arquivos da origem abre numa janela própria. A abertura mede a altura
+  do conteúdo e cresce suavemente, sem saltos.
+- Dispositivo: mostra só o dispositivo escolhido (conexão, espaço, configuração e detalhes técnicos
+  recolhidos). Saem da página a lista de pastas e os outros dispositivos; **Trocar dispositivo** abre a
+  escolha numa janela, e **Remover seleção…** fica no menu **⋯**.
+- Ajustes organizados em cartões.
+- Espaçamentos revistos: margem de página única (28 pt), distância entre blocos padronizada, cartões
+  com cantos e bordas iguais em todas as páginas; linhas da Atividade alinhadas à margem.
+
+## 1.4.2 — 2026-12-16
+
+- Correção: durante uma sincronização de alterações, a barra da Visão geral parecia travar em cerca de 1/3.
+  O trecho que indica atividade era recortado numa área de 28% da largura. Agora ele percorre a barra
+  inteira, indo e voltando suavemente.
+- Cores de estado suaves, dentro da identidade: verde para concluído (inclusive o fim da barra de
+  progresso), amarelo para ajustes e atenção, vermelho para erros. Avisos, marcadores, contador da aba
+  Pastas, histórico e botões de remoção seguem o mesmo código. A forma do marcador continua indicando o
+  estado sem depender da cor.
+- Movimento: a seleção da barra lateral desliza entre as abas, as páginas entram com uma transição curta,
+  e botões, linhas, atalhos e o dispositivo do rodapé reagem ao ponteiro. A abertura das pastas usa uma
+  mola suave com o conteúdo surgindo logo depois, e a lista não rola sozinha ao abrir uma pasta.
+- Barra lateral: logotipo pequeno (só o símbolo) no topo, com uma linha separando a navegação; linha
+  fina sob o topo da janela.
+
+## 1.4.1 — 2026-12-16
+
+- Topo da janela limpo: saem o texto de estado e o botão de tema. O tema continua em **Ajustes › Tema da
+  interface**.
+- Barra lateral sem o logotipo acima de **Monitoramento**. O logotipo continua no ícone, na primeira
+  configuração e em **Ajustes › Sobre**.
+- Pastas em uma única coluna: só a lista aparece. Clicar em uma pasta abre os detalhes logo abaixo dela, e
+  clicar de novo fecha. **Ver pasta**, nos avisos da Visão geral, abre a pasta indicada e rola até ela.
+
+## 1.4.0 — 2026-12-16 (nova identidade visual)
+
+- Novo logotipo e novo ícone do app: duas faixas de vidro cruzadas sobre um laço horizontal, com luz no
+  centro. O ícone é desenhado por `scripts/make-icon.swift` (vetorial, sem arquivos externos). A geometria
+  é a mesma da marca usada na interface (`MarkGeometry`).
+- Interface refeita a partir do conceito “Essencial” (07): monocromática, com linhas finas, ícones de traço
+  próprios e progresso metálico, nos modos claro e escuro. A barra lateral tem logotipo, grupos
+  Monitoramento e Sistema e o dispositivo no rodapé. O topo da janela mostra o estado e o botão de tema.
+- Visão geral: caminho Mac → dispositivo com número grande, barra e medidas. O percentual aparece só
+  quando o total é conhecido (primeira cópia). Numa sincronização de alterações, aparecem os arquivos
+  copiados na etapa e o progresso do arquivo atual. Velocidade e tempo restante são medidos pela interface
+  a partir do progresso que o serviço já publica.
+- Pastas em duas colunas: lista com progresso por pasta e detalhes da selecionada, incluindo a atividade
+  recente da pasta.
+- Dispositivo: painéis de armazenamento e de identidade, pastas neste dispositivo e opções.
+- Atividade e Ajustes no mesmo padrão de linhas e títulos. As ações saíram da barra de ferramentas e foram
+  para o topo de cada página. **Sincronizar agora** continua em ⌘R.
+- Estado sem cor: marcador preenchido, vazado ou em losango, com negrito para o que precisa de você.
+- Motor: só dados de leitura novos no estado publicado, sem mudança de comportamento:
+  `ProgressSnapshot.bytesInFlight` (bytes já gravados do arquivo atual) e `StorageSummary.firstCopies`
+  (progresso estimado da primeira cópia de cada pasta). Regras de apresentação em
+  `MirrorPresentation/Overview.swift`, cobertas por `OverviewTests`.
+- Fundo da janela de instalação em tons neutros.
+
 ## 1.3.5 — 2026-12-11 (limpeza)
 
 Sem mudança de comportamento.

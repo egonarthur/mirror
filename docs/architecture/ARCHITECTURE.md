@@ -101,8 +101,8 @@ rsync não oferece com garantia.
 
 ```
 ┌──────────────────── Mirror.app (SwiftUI) ───────────────────┐
-│ MenuBarExtra │ Janela: Visão geral · Pastas · Atividade ·   │
-│              │ Ajustes │ Onboarding de dispositivo          │
+│ MenuBarExtra │ Janela: Visão geral · Pastas · Dispositivo · │
+│              │ Atividade · Ajustes · Configuração inicial  │
 │                 AppModel (@Observable, MainActor)           │
 └──────────────▲──────────────────────────────┬───────────────┘
    StatusSnapshot (valor imutável, ≤4 Hz)     │ comandos
@@ -112,7 +112,8 @@ rsync não oferece com garantia.
 │  MirrorService ── fila serial "control" (todo o estado)     │
 │   ├ ConfigStore (JSON)      ├ VolumeMonitor (NSWorkspace)   │
 │   ├ FSEventsWatcher         ├ DestinationValidator          │
-│   ├ Scheduler (escopos sujos, debounce, retry, periódico)   │
+│   ├ Scheduler (escopos sujos, debounce, retry, periódico,   │
+│   │   alteração contínua)                                   │
 │   ├ HealthMonitor (watchdog brando)                         │
 │   └ SyncEngine ── fila serial "worker" (toda a E/S)         │
 │        TreeScanner → Planner (puro) → Executor              │
@@ -166,6 +167,7 @@ rsync não oferece com garantia.
 | D25 | Mudança de destino preserva a cópia antiga (1.0.5) | A associação antiga é suspensa, o novo caminho validado, e a cópia anterior nunca é movida nem apagada: apenas deixa de ser atualizada. Em APFS, a cópia anterior pode ser reaproveitada por `clonefile(2)` (sem gravar dados; clone em `.mirror/tmp`, depois `renameatx_np(RENAME_EXCL)`), e a passada completa seguinte reconcilia. Em exFAT/FAT a nova cópia vem do Mac. |
 | D26 | Associações autorizadas por dispositivo (1.0.6) | Conectar um dispositivo não autoriza nada. Escolhê-lo autoriza só o dispositivo. Cada pasta precisa ser autorizada nele, com a escolha do destino (`awaitingAuthorization`). O marcador de cada dispositivo guarda as associações autorizadas nele, e voltar a um dispositivo restaura os destinos que ele registra para esta configuração (pelo `id` da pasta). Pasta não autorizada não é agendada, não é registrada no marcador e não tem destino exibido. |
 | D27 | Espelho direto na raiz, opcional e restrito (1.2.0) | Modo escolhido explicitamente por associação, uma por dispositivo, sem outras associações ativas nele. A autorização cobre só os itens de primeiro nível **criados** pelo Mirror, registrados na área de controle com nome e identidade (inode + criação + tipo); uma pasta criada delimita sua subárvore. Itens preexistentes, nomes reservados, links e itens substituídos ficam pendentes e nunca são adotados nem apagados. Cada instalação na raiz é registrada antes (operação pendente durável) e usa `RENAME_EXCL`, de modo que uma interrupção é reconhecida pela identidade e um arquivo surgido durante a cópia nunca é substituído. Registro corrompido ou perdido nunca amplia a autorização. Limite: não protege contra alterações adversariais simultâneas entre duas chamadas do sistema. |
+| D28 | Pasta em alteração contínua espera a calma, com conferência a cada hora (1.5.0) | Um build, uma exportação ou um app regravando muitos arquivos geravam uma sincronização a cada 2–10 s, o dia inteiro. `ChurnMonitor` conta os eventos do FSEvents por pasta em fatias de 1 min: com eventos em ≥ 6 dos últimos 10 min e ≥ 300 eventos na janela, a pasta passa a **alteração contínua**. Nesse estado, sincronizações por evento, novas tentativas, passadas completas e verificações dela esperam até 2 min sem eventos (o estado termina e tudo roda) ou, no máximo, 1 h desde a última sincronização (conferência periódica do que acumulou). **Sincronizar** do usuário passa na frente uma vez. Pasta ainda na primeira cópia nunca é segurada. Nada é descartado: os escopos ficam na fila, e adiar nunca vira exclusão nem ausência de arquivos (§1). O monitor de saúde e a declaração de atividade (App Nap) ignoram o trabalho segurado; o temporizador do agendador acorda na hora certa. Automático, sem ajuste nem pergunta ao usuário. |
 | D19 | Detecção dirigida por `ctime` + verificação de integridade por pasta, retomável por caminho (1.0.2) | Reescritas com mesmo tamanho e data são achadas na reconciliação seguinte sem ler arquivos inalterados; a verificação semanal continua como rede de proteção, inclusive em exFAT/FAT32. Sem índice persistente de arquivos (D5 mantida). |
 
 ## 8. Estrutura no dispositivo

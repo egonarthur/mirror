@@ -1,14 +1,15 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 import ServiceManagement
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case overview, devices, folders, activity, settings
+    case overview, folders, devices, activity, settings
     var id: String { rawValue }
     var title: String {
         switch self {
         case .overview: return "Visão geral"
-        case .devices: return "Dispositivos"
+        case .devices: return "Dispositivo"
         case .folders: return "Pastas"
         case .activity: return "Atividade"
         case .settings: return "Ajustes"
@@ -16,13 +17,24 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .overview: return "arrow.triangle.2.circlepath.circle"
+        case .overview: return "rectangle.split.2x1"
         case .devices: return "externaldrive"
         case .folders: return "folder"
-        case .activity: return "clock.arrow.circlepath"
-        case .settings: return "gearshape"
+        case .activity: return "clock"
+        case .settings: return "slider.horizontal.3"
         }
     }
+    var glyph: MirrorGlyph.Name {
+        switch self {
+        case .overview: return .overview
+        case .devices: return .drive
+        case .folders: return .folder
+        case .activity: return .clock
+        case .settings: return .settings
+        }
+    }
+    /// Sidebar group, as in the reference: monitoring first, then the system.
+    var isSystem: Bool { self == .activity || self == .settings }
 }
 
 /// Bridge between the engine (MirrorService) and SwiftUI. Holds the latest immutable snapshot;
@@ -41,6 +53,10 @@ final class AppModel {
     /// Folder whose destination the user is changing.
     var changingDestination: FolderSnapshot?
     var alertMessage: String?
+    /// Folder shown in the details column of Pastas.
+    var selectedFolderID: UUID?
+    /// Measured from successive snapshots while a job runs (presentation only; the engine is not asked for it).
+    private(set) var transferRate = TransferRate()
     /// No status from the service for too long: shown instead of a possibly stale "all good".
     var serviceUnresponsive = false
     /// Uptime clock (does not advance while the Mac sleeps, so waking up is not mistaken for a hang).
@@ -116,7 +132,11 @@ final class AppModel {
     func setInterfaceVisible(_ visible: Bool) {
         guard visible != interfaceVisible else { return }
         interfaceVisible = visible
-        if visible, !serviceUnresponsive, let d = deferredSnapshot { deferredSnapshot = nil; snapshot = d }
+        if visible, !serviceUnresponsive, let d = deferredSnapshot {
+            deferredSnapshot = nil
+            transferRate.record(job: nil, bytes: 0, at: 0) // the gap while hidden is not a measurement
+            snapshot = d
+        }
         service?.setInterfaceVisible(visible)
     }
 
@@ -157,8 +177,17 @@ final class AppModel {
         }
         serviceUnresponsive = false
         deferredSnapshot = nil
+        measureRate(snap)
         snapshot = snap
         // First use stays in the overview; the user chooses when to open setup.
+    }
+
+    private func measureRate(_ snap: StatusSnapshot) {
+        guard let p = snap.progress, p.phase == .copying || p.phase == .scanning || p.phase == .deleting || p.phase == .finishing else {
+            transferRate.record(job: nil, bytes: 0, at: 0)
+            return
+        }
+        transferRate.record(job: p.folderName ?? "", bytes: p.bytesDone + p.bytesInFlight, at: ProcessInfo.processInfo.systemUptime)
     }
 
     // MARK: Commands

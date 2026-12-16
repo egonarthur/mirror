@@ -42,9 +42,14 @@ O processo é repetível: o mesmo código gera o mesmo app e a mesma lista de co
 não é idêntico byte a byte entre execuções, porque `hdiutil` grava datas e identificadores próprios. A
 correspondência que importa, a do app, é verificada pelo CDHash.
 
-Sem fundo personalizado nem posições de ícones fixas na janela do DMG: isso exigiria automatizar o
-Finder (AppleScript, com permissão de Automação) durante o build. A janela mostra os dois ícones na
-disposição padrão do Finder.
+**Janela de instalação.** O fundo (`scripts/make-dmg-background.swift`) segue a identidade do app: tela
+clara, linhas finas, seta com o gradiente metálico das barras de progresso e a legenda "Arraste o Mirror
+para Aplicativos". A tela fica clara porque o Finder escreve os nomes dos ícones em texto escuro sobre ela.
+Para gravar o fundo, o tamanho e a posição dos ícones na imagem, `make-dmg.sh` usa o Finder da sessão
+gráfica (AppleScript; na primeira vez o macOS pede a permissão de Automação para o Terminal) sobre a
+imagem temporária, nunca sobre outra pasta. Como o Finder descarta o ícone do volume ao gravar o layout,
+o script o reaplica em seguida. O DMG final é conferido: sem o layout gravado ou sem o ícone do volume,
+ele é recusado.
 
 ## Instalar e atualizar
 Sem Terminal: abrir o DMG e arrastar o Mirror para Aplicativos (GUIA §1 e §13). Configuração,

@@ -91,12 +91,7 @@ struct DeviceSelectionList: View {
 
     private func deviceRow(_ volume: VolumeInfo, current: Bool, selected: Bool) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: "externaldrive")
-                .font(.title3.weight(.medium))
-                .foregroundStyle(MirrorPalette.brand)
-                .frame(width: 36, height: 36)
-                .background(MirrorPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
+            GlyphBox(glyph: .drive, size: 36)
             VStack(alignment: .leading, spacing: 7) {
                 Text(volume.name).font(.headline).lineLimit(2)
                 Text(volume.fileSystemDescription)
@@ -116,9 +111,9 @@ struct DeviceSelectionList: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? MirrorPalette.accent.opacity(0.10) : MirrorPalette.surface.opacity(0.65),
-                    in: RoundedRectangle(cornerRadius: 12))
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .background(selected ? MirrorPalette.active : MirrorPalette.surface, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? MirrorPalette.text : MirrorPalette.line))
+        .contentShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .combine)
         .accessibilityValue(current ? "Em uso" : selected ? "Selecionado para continuar" : "Disponível")
     }
@@ -142,10 +137,10 @@ struct DeviceSetupView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Selecione o dispositivo externo").font(.title2.weight(.semibold))
+            Text("Selecione o dispositivo externo").font(.system(size: 22, weight: .semibold)).tracking(-0.85)
             Text("Escolha um dos dispositivos conectados ao Mac.").foregroundStyle(.secondary)
             ScrollView { DeviceSelectionList() }.frame(minHeight: 180, maxHeight: 340)
-            HStack { Spacer(); Button("Fechar") { dismiss() }.keyboardShortcut(.cancelAction) }
+            HStack { Spacer(); Button("Fechar") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(MirrorButtonStyle()) }
         }
         .padding(WorkspaceLayout.panelInset)
         .frame(width: 520)
@@ -163,7 +158,7 @@ struct SetupSteps: View {
             ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                 let step = index + 1
                 VStack(alignment: .leading, spacing: 7) {
-                    Capsule().fill(step <= current ? MirrorPalette.accent : MirrorPalette.surface)
+                    Capsule().fill(step <= current ? MirrorPalette.text : MirrorPalette.track)
                         .frame(height: 3)
                     Text(title).font(.caption.weight(step == current ? .semibold : .regular))
                         .foregroundStyle(step == current ? Color.primary : Color.secondary)

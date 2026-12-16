@@ -238,3 +238,68 @@ struct StoreTests {
         #expect(store.load().restored == false)
     }
 }
+
+@Suite("Alteração contínua (ChurnMonitor)")
+struct ChurnMonitorTests {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private func at(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
+
+    @Test("um pico curto, mesmo grande, não segura a pasta")
+    func shortBurstIsNormal() {
+        var m = ChurnMonitor()
+        for s in stride(from: 0.0, to: 90, by: 1) { #expect(m.record(50, at: at(s)) == nil) }
+        #expect(!m.isChurning)
+        #expect(m.heldUntil(now: at(90)) == nil)
+    }
+
+    @Test("salvamentos ocasionais por muito tempo não seguram a pasta")
+    func autosaveIsNormal() {
+        var m = ChurnMonitor()
+        for s in stride(from: 0.0, to: 3600, by: 30) { _ = m.record(1, at: at(s)) }
+        #expect(!m.isChurning)
+    }
+
+    @Test("alterações grandes e contínuas: espera a calma ou a conferência a cada hora; o pedido manual reinicia")
+    func sustainedStreamIsHeld() {
+        var m = ChurnMonitor()
+        var started: Date?
+        for s in stride(from: 0.0, to: 600, by: 5) where started == nil {
+            if m.record(10, at: at(s)) == .started { started = at(s) }
+        }
+        let start = try! #require(started)
+        #expect(start.timeIntervalSince(t0) >= 300, "needs at least 6 active minutes")
+        #expect(m.isChurning)
+        // Changing every 5 s: held until 2 min of calm, capped by the hourly check.
+        var now = start
+        while now < start.addingTimeInterval(3000) {
+            now = now.addingTimeInterval(5)
+            _ = m.record(10, at: now)
+            #expect(m.refresh(now: now) == nil)
+            let until = try! #require(m.heldUntil(now: now))
+            #expect(until <= start.addingTimeInterval(3600))
+            #expect(until <= now.addingTimeInterval(120))
+        }
+        // The hourly check comes due even if the stream never stops.
+        let check = start.addingTimeInterval(3600)
+        for s in stride(from: 3005.0, through: 3600, by: 5) {
+            _ = m.record(10, at: start.addingTimeInterval(s))
+        }
+        #expect(m.heldUntil(now: check) == nil, "periodic check due")
+        m.checked(at: check)
+        _ = m.record(10, at: check.addingTimeInterval(5))
+        #expect(m.heldUntil(now: check.addingTimeInterval(5)) != nil, "next check counts from the last one")
+        // Changes stop: two minutes later it is a normal folder again.
+        let last = check.addingTimeInterval(5)
+        #expect(m.refresh(now: last.addingTimeInterval(60)) == nil)
+        #expect(m.heldUntil(now: last.addingTimeInterval(120)) == nil)
+        #expect(m.refresh(now: last.addingTimeInterval(120)) == .ended)
+        #expect(!m.isChurning)
+    }
+
+    @Test("relógio voltando para trás encerra o estado em vez de segurar a pasta")
+    func clockBackwards() {
+        var m = ChurnMonitor(limits: .init(slot: 1, window: 10, minActiveSlots: 2, minEvents: 4, calm: 5, checkInterval: 60))
+        _ = m.record(2, at: at(0)); #expect(m.record(2, at: at(1)) == .started)
+        #expect(m.refresh(now: at(-100)) == .ended)
+    }
+}

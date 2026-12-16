@@ -42,7 +42,7 @@ echo "› Verificando $APP ($VERSION, build $BUILD)…"
 codesign --verify --strict "$APP" || fail "assinatura inválida"
 [[ "$(lipo -archs "$BIN")" == *arm64* ]] || fail "executável sem arm64"
 EXPECTED=$'Contents/Info.plist\nContents/MacOS/Mirror\nContents/Resources/AppIcon.icns\nContents/_CodeSignature/CodeResources'
-ACTUAL=$(cd "$APP" && find . -type f -o -type l | sed 's|^\./||' | sort)
+ACTUAL=$(cd "$APP" && find . -type f -o -type l | sed 's|^\./||' | LC_ALL=C sort)
 [[ "$ACTUAL" == "$EXPECTED" ]] || fail "conteúdo inesperado no bundle:"$'\n'"$ACTUAL"
 # Somente bibliotecas do sistema (nenhuma dependência externa).
 EXTERNAL=$(otool -L "$BIN" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/Library/)' || true)
@@ -124,6 +124,9 @@ for attempt in {1..60}; do
 done
 has_installer_layout "$MNT" || fail "o Finder não salvou o layout da janela"
 rm -rf "$MNT/.fseventsd" "$MNT/.Trashes" "$MNT/.Spotlight-V100"
+# O Finder descarta o ícone do volume ao gravar o layout: reaplica o arquivo e o atributo "custom icon".
+cp "$APP/Contents/Resources/AppIcon.icns" "$MNT/.VolumeIcon.icns"
+xattr -wx com.apple.FinderInfo "0000000000000000040000000000000000000000000000000000000000000000" "$MNT"
 hdiutil detach "$MNT" -quiet
 MNT=""
 
@@ -136,10 +139,12 @@ echo "› Verificando $OUT…"
 hdiutil verify -quiet "$FINAL" || fail "soma de verificação interna do DMG inválida"
 MNT=$(attach "$FINAL" -readonly)
 [[ -d "$MNT" ]] || fail "o DMG não monta"
-VISIBLE=$(ls "$MNT" | sort | tr '\n' ' ')
+VISIBLE=$(ls "$MNT" | LC_ALL=C sort | tr '\n' ' ')
 [[ "$VISIBLE" == "Applications Mirror.app " ]] || fail "conteúdo visível inesperado: $VISIBLE"
 [[ "$(readlink "$MNT/Applications")" == "/Applications" ]] || fail "atalho para Aplicativos inválido"
 has_installer_layout "$MNT" || fail "layout de instalação incompleto"
+cmp -s "$MNT/.VolumeIcon.icns" "$APP/Contents/Resources/AppIcon.icns" || fail "ícone do volume ausente"
+[[ "$(xattr -px com.apple.FinderInfo "$MNT" 2>/dev/null | tr -d ' \n' | cut -c17-18)" == "04" ]] || fail "volume sem o atributo de ícone personalizado"
 HIDDEN=$(ls -A "$MNT" | grep '^\.' | grep -vxE '\.VolumeIcon\.icns|\.fseventsd|\.DS_Store|\.background' | tr '\n' ' ' || true)
 [[ -z "$HIDDEN" ]] || fail "arquivos ocultos inesperados: $HIDDEN"
 codesign --verify --strict "$MNT/Mirror.app" || fail "assinatura inválida dentro do DMG"

@@ -49,14 +49,24 @@ enum Fmt {
 }
 
 extension OverallStatus {
+    /// Soft status hues: green when done, amber for adjustments, red for errors; the rest stays grey.
     var tint: Color {
         switch self {
-        case .synced: return .green
-        case .initialCopy, .syncing, .preparing: return .accentColor
-        case .waitingFile, .partial: return .secondary
-        case .waitingDevice, .paused, .noFolders, .notConfigured: return .secondary
-        case .attention: return .orange
-        case .critical: return .red
+        case .synced: return MirrorPalette.success
+        case .attention: return MirrorPalette.warning
+        case .critical: return MirrorPalette.danger
+        case .waitingDevice, .paused, .noFolders, .notConfigured, .partial, .waitingFile, .changing: return MirrorPalette.muted
+        default: return MirrorPalette.text
+        }
+    }
+
+    var dot: StatusDot.Kind {
+        switch self {
+        case .initialCopy, .syncing, .preparing: return .running
+        case .synced: return .success
+        case .attention: return .attention
+        case .critical: return .error
+        case .waitingDevice, .paused, .noFolders, .notConfigured, .partial, .waitingFile, .changing: return .outlined
         }
     }
 }
@@ -64,50 +74,39 @@ extension OverallStatus {
 extension FolderStatus {
     var tint: Color {
         switch self {
-        case .synced: return .green
-        case .syncing, .initialCopy, .pending: return .accentColor
-        case .waitingFile, .partial: return .secondary
-        case .waitingDevice, .paused: return .secondary
-        case .sourceUnavailable, .needsConfirmation, .attention, .awaitingAuthorization: return .orange
+        case .synced: return MirrorPalette.success
+        case .sourceUnavailable, .needsConfirmation, .attention, .awaitingAuthorization: return MirrorPalette.warning
+        case .waitingFile, .partial, .waitingDevice, .paused, .changing: return MirrorPalette.muted
+        default: return MirrorPalette.text
         }
     }
-}
 
-/// Reflects setup guidance without changing the engine snapshot or hiding operational warnings.
-struct SnapshotStatusSymbol: View {
-    var snapshot: StatusSnapshot
-    var size: CGFloat = 28
-    var body: some View {
-        Image(systemName: Presentation.statusSymbol(snapshot))
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(Presentation.setupStep(snapshot) == nil ? snapshot.overall.tint : Color.accentColor)
-            .symbolRenderingMode(.hierarchical).frame(width: size * 1.3)
+    var dot: StatusDot.Kind {
+        switch self {
+        case .syncing, .initialCopy, .pending: return .running
+        case .synced: return .success
+        case .sourceUnavailable, .needsConfirmation, .attention, .awaitingAuthorization: return .attention
+        case .waitingFile, .partial, .waitingDevice, .paused, .changing: return .outlined
+        }
     }
+
+    var needsUser: Bool { [.attention, .needsConfirmation, .sourceUnavailable, .awaitingAuthorization].contains(self) }
 }
 
-struct StatusSymbol: View {
-    var status: OverallStatus
-    var size: CGFloat = 28
-
-    var body: some View {
-        Image(systemName: status.symbol)
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(status.tint)
-            .symbolRenderingMode(.hierarchical)
-            .frame(width: size * 1.3)
-    }
-}
-
+/// Folder state as text with its marker; needing the user's action is set in semibold.
 struct FolderStatusBadge: View {
     var status: FolderStatus
+    var title: String? = nil
     var body: some View {
-        Label(status.title, systemImage: status.symbol)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(status.tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(status.tint.opacity(0.12), in: Capsule())
-            .labelStyle(.titleAndIcon)
+        HStack(spacing: 6) {
+            StatusDot(kind: status.dot, size: 6)
+            Text(title ?? status.title)
+        }
+        .font(.system(size: 11, weight: status.needsUser ? .semibold : .regular))
+        .foregroundStyle(status.needsUser ? MirrorPalette.warning : MirrorPalette.muted)
+        .animation(Motion.hover, value: status)
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -117,14 +116,13 @@ struct CapacityBar: View {
     var total: Int64
 
     var fraction: Double { total > 0 ? min(1, Double(used) / Double(total)) : 0 }
-    var tint: Color { fraction > 0.95 ? .red : fraction > 0.85 ? .orange : .accentColor }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    Capsule().fill(tint).frame(width: geo.size.width * fraction)
+                    RoundedRectangle(cornerRadius: 2).fill(MirrorPalette.track)
+                    RoundedRectangle(cornerRadius: 2).fill(MirrorPalette.storageMirror).frame(width: geo.size.width * fraction)
                 }
             }
             .frame(height: 5)
@@ -134,8 +132,8 @@ struct CapacityBar: View {
                 Spacer()
                 Text("\(Fmt.bytes(max(0, total - used))) livres de \(Fmt.bytes(total))")
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.system(size: 11))
+            .foregroundStyle(MirrorPalette.muted)
             .monospacedDigit()
         }
         .accessibilityElement(children: .combine)
@@ -151,69 +149,41 @@ struct StorageBar: View {
         let fractions = Presentation.storageFractions(capacity: storage.capacity, managed: storage.managedEstimate, other: storage.otherEstimate)
         VStack(alignment: .leading, spacing: 12) {
             GeometryReader { geo in
-                HStack(spacing: 0) {
-                    Rectangle().fill(Color.accentColor).frame(width: geo.size.width * fractions.mirror)
-                    Rectangle().fill(Color.secondary.opacity(0.4)).frame(width: geo.size.width * fractions.other)
-                    Rectangle().fill(Color.secondary.opacity(0.1))
-                }.clipShape(RoundedRectangle(cornerRadius: 3))
-            }.frame(height: 10)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 22) { legends }
-                VStack(alignment: .leading, spacing: 8) { legends }
+                HStack(spacing: 2) {
+                    if fractions.mirror > 0 { Rectangle().fill(MirrorPalette.storageMirror).frame(width: max(2, geo.size.width * fractions.mirror)) }
+                    if fractions.other > 0 { Rectangle().fill(MirrorPalette.storageOther).frame(width: max(2, geo.size.width * fractions.other)) }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity)
+                .background(MirrorPalette.track)
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+            }.frame(height: 7)
+            .animation(.easeOut(duration: 0.4), value: fractions.mirror)
+            HStack(spacing: 12) {
+                legend(MirrorPalette.storageMirror, "Mirror · ≈ \(Fmt.bytes(storage.managedEstimate))")
+                legend(MirrorPalette.storageOther, "Outros · ≈ \(Fmt.bytes(storage.otherEstimate))")
+                legend(nil, "Livre · \(Fmt.bytes(storage.free))")
             }
             if storage.pendingEstimate > 0 {
                 Text("Falta copiar ≈ \(Fmt.bytes(storage.pendingEstimate)) · " + (storage.freeAfterEstimate >= 0
                     ? "livre ao concluir ≈ \(Fmt.bytes(storage.freeAfterEstimate))"
                     : "faltam ≈ \(Fmt.bytes(-storage.freeAfterEstimate)) de espaço"))
-                    .foregroundStyle(storage.freeAfterEstimate >= 0 ? Color.secondary : Color.orange)
+                    .fontWeight(storage.freeAfterEstimate >= 0 ? .regular : .semibold)
+                    .foregroundStyle(storage.freeAfterEstimate >= 0 ? MirrorPalette.muted : MirrorPalette.danger)
             }
         }
-        .font(.caption).monospacedDigit()
+        .font(.system(size: 10)).monospacedDigit()
+        .foregroundStyle(MirrorPalette.muted)
         .accessibilityElement(children: .combine)
         .help("Valores com ≈ são estimados a partir das últimas sincronizações, sem nova varredura. Pastas no Mac: \(Fmt.bytes(storage.sourcesBytes)).")
     }
 
-    @ViewBuilder private var legends: some View {
-        legend(.accentColor, "Mirror", "≈ \(Fmt.bytes(storage.managedEstimate))")
-        legend(.secondary.opacity(0.4), "Outros arquivos", "≈ \(Fmt.bytes(storage.otherEstimate))")
-        legend(.secondary.opacity(0.15), "Disponível", Fmt.bytes(storage.free))
-    }
-
-    private func legend(_ color: Color, _ title: String, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).foregroundStyle(.secondary)
-                Text(value).foregroundStyle(.primary)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Banner for something that needs the user's decision.
-struct AttentionBanner<Actions: View>: View {
-    var symbol: String = "exclamationmark.triangle.fill"
-    var title: String
-    var message: String
-    var tint: Color = .orange
-    @ViewBuilder var actions: Actions
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.title2)
-                .foregroundStyle(tint)
-                .symbolRenderingMode(.hierarchical)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.headline)
-                Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack { actions }.padding(.top, 2)
-            }
-            Spacer(minLength: 0)
+    private func legend(_ color: Color?, _ title: String) -> some View {
+        HStack(spacing: 5) {
+            if let color { Rectangle().fill(color).frame(width: 7, height: 7) }
+            else { Rectangle().fill(MirrorPalette.track).overlay(Rectangle().strokeBorder(MirrorPalette.dim)).frame(width: 7, height: 7) }
+            Text(title).lineLimit(1)
         }
-        .padding(14)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(tint.opacity(0.25)))
     }
 }
 

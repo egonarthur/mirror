@@ -20,9 +20,10 @@ struct MirrorApp: App {
         Window("Mirror", id: "main") {
             RootView()
                 .environment(model)
-                .frame(minWidth: 760, minHeight: 520)
+                .frame(minWidth: 860, minHeight: 560)
         }
-        .defaultSize(width: 920, height: 640)
+        .defaultSize(width: 1180, height: 780)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -49,59 +50,54 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
 
+    /// Identity of the page on screen: changing it plays the page transition.
+    private var pageKey: String {
+        if let request = model.addRequest, model.section == request.section { return "add-" + request.id.uuidString }
+        return model.section.rawValue
+    }
+
     var body: some View {
         @Bindable var model = model
         Group {
             if let error = model.startupError {
                 ContentUnavailableView("Não foi possível iniciar", systemImage: "exclamationmark.triangle", description: Text(error))
             } else {
-                NavigationSplitView {
-                    List(selection: $model.section) {
-                        Section {
-                            ForEach(AppSection.allCases.filter { $0 != .settings }) { section in
-                                Label(section.title, systemImage: section.symbol)
-                                    .badge(badge(for: section)).tag(section)
+                VStack(spacing: 0) {
+                Hairline()
+                HStack(spacing: 0) {
+                    Sidebar()
+                        .frame(width: WorkspaceLayout.sidebar)
+                    Hairline(vertical: true)
+                    ZStack {
+                        Group {
+                            if let request = model.addRequest, model.section == request.section {
+                                AddFoldersDestinationView(request: request, preview: destinationPreview)
+                            } else {
+                                switch model.section {
+                                case .overview: OverviewView()
+                                case .devices: DevicesView()
+                                case .folders: FoldersView()
+                                case .activity: ActivityView()
+                                case .settings: SettingsView()
+                                }
                             }
                         }
-                        Section {
-                            Label(AppSection.settings.title, systemImage: AppSection.settings.symbol).tag(AppSection.settings)
-                        }
+                        .id(pageKey)
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
                     }
-                    .listStyle(.sidebar)
-                    .tint(.gray)
-                    .scrollContentBackground(.hidden)
-                    .background(MirrorPalette.sidebar)
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        Label("Mirror", systemImage: "rectangle.on.rectangle")
-                            .font(.headline)
-                            .foregroundStyle(MirrorPalette.brand)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                    }
-                    .navigationSplitViewColumnWidth(min: 176, ideal: 188, max: 224)
-                    .safeAreaInset(edge: .bottom) { SidebarStatus().padding(12) }
-                } detail: {
-                    Group {
-                        if let request = model.addRequest, model.section == request.section {
-                            AddFoldersDestinationView(request: request, preview: destinationPreview)
-                                .id(request.id)
-                        } else {
-                            switch model.section {
-                            case .overview: OverviewView()
-                            case .devices: DevicesView()
-                            case .folders: FoldersView()
-                            case .activity: ActivityView()
-                            case .settings: SettingsView()
-                            }
-                        }
-                    }
+                    .animation(Motion.page, value: pageKey)
+                    .frame(maxWidth: WorkspaceLayout.width, maxHeight: .infinity, alignment: .top)
+                    .overlay(alignment: .leading) { Hairline(vertical: true) }
+                    .overlay(alignment: .trailing) { Hairline(vertical: true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(MirrorPalette.canvas)
                 }
-                .navigationSplitViewStyle(.balanced)
+                }
                 .tint(MirrorPalette.accent)
                 .accentColor(MirrorPalette.accent)
+                .foregroundStyle(MirrorPalette.text)
+                .toolbarBackground(MirrorPalette.sidebar, for: .windowToolbar)
+                .toolbarBackground(.visible, for: .windowToolbar)
             }
         }
         .sheet(isPresented: $model.showDeviceSetup) { DeviceSetupView() }
@@ -121,45 +117,146 @@ struct RootView: View {
         .onAppear { WindowOpener.open = { openWindow(id: "main") } }
     }
 
+}
+
+private struct Sidebar: View {
+    @Environment(AppModel.self) private var model
+    @Namespace private var selection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MirrorMark(height: 15)
+                .padding(.horizontal, 9)
+                .padding(.bottom, 13)
+            Hairline().padding(.horizontal, -10).padding(.bottom, 8)
+            group("Monitoramento", AppSection.allCases.filter { !$0.isSystem })
+            group("Sistema", AppSection.allCases.filter(\.isSystem))
+            Spacer(minLength: 12)
+            SidebarDevice()
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(MirrorPalette.sidebar)
+    }
+
+    private func group(_ title: String, _ sections: [AppSection]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased())
+                .font(.system(size: 10)).tracking(0.6)
+                .foregroundStyle(MirrorPalette.dim)
+                .padding(.horizontal, 9).padding(.top, 8).padding(.bottom, 2)
+            ForEach(sections) { section in
+                SidebarItem(section: section, badge: badge(for: section), selection: selection)
+            }
+        }
+        .padding(.bottom, 10)
+    }
+
     private func badge(for section: AppSection) -> Int {
         switch section {
-        case .folders: return model.snapshot.folders.filter { [.attention, .needsConfirmation, .sourceUnavailable, .awaitingAuthorization].contains($0.status) }.count
+        case .folders: return model.snapshot.folders.filter(\.status.needsUser).count
         default: return 0
         }
     }
 }
 
-private struct SidebarStatus: View {
+private struct SidebarItem: View {
     @Environment(AppModel.self) private var model
-
-    private var choosingFirstDestination: Bool {
-        model.addRequest != nil && model.snapshot.folders.isEmpty && !model.serviceUnresponsive
-    }
+    var section: AppSection
+    var badge: Int
+    var selection: Namespace.ID
+    @State private var hover = false
 
     var body: some View {
-        Button { model.section = .overview } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                if let device = model.snapshot.device {
-                    Label(device.volume?.name ?? device.name, systemImage: "externaldrive").font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                }
-                HStack(spacing: 8) {
-                    if choosingFirstDestination {
-                        Image(systemName: "folder.badge.plus")
-                            .foregroundStyle(MirrorPalette.brand)
-                            .frame(width: 18)
-                    } else {
-                        SnapshotStatusSymbol(snapshot: model.snapshot, size: 14)
-                    }
-                    Text(choosingFirstDestination ? "Escolha o destino" : Presentation.statusTitle(model.snapshot))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer(minLength: 0)
+        let current = model.section == section
+        Button { withAnimation(Motion.expand) { model.section = section } } label: {
+            HStack(spacing: 9) {
+                MirrorGlyph(section.glyph, size: 16)
+                Text(section.title).font(.system(size: 12))
+                Spacer(minLength: 4)
+                if badge > 0 {
+                    Text("\(badge)").font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(Color.black.opacity(0.85))
+                        .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 16)
+                        .background(MirrorPalette.warning, in: Capsule())
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
+            .foregroundStyle(current || hover ? MirrorPalette.text : MirrorPalette.muted)
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .background {
+                ZStack(alignment: .leading) {
+                    if hover && !current {
+                        RoundedRectangle(cornerRadius: 5).fill(MirrorPalette.hover.opacity(0.8)).transition(.opacity)
+                    }
+                    if current {
+                        RoundedRectangle(cornerRadius: 5).fill(MirrorPalette.active)
+                            .overlay(alignment: .leading) { Rectangle().fill(MirrorPalette.text).frame(width: 2) }
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .matchedGeometryEffect(id: "current", in: selection)
+                    }
+                }
+            }
+            .offset(x: hover && !current ? 2 : 0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Abrir a Visão geral")
+        .onHover { inside in withAnimation(Motion.hover) { hover = inside } }
+        .animation(Motion.hover, value: badge)
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityValue(badge > 0 ? "\(badge) precisam de atenção" : "")
+    }
+}
+
+/// Device and its free space at the foot of the sidebar; opens the device page.
+private struct SidebarDevice: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let snap = model.snapshot
+        VStack(alignment: .leading, spacing: 0) {
+            Hairline().padding(.horizontal, -2)
+            Button { model.section = snap.device == nil ? .overview : .devices } label: {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        MirrorGlyph(.drive, size: 18).foregroundStyle(MirrorPalette.muted)
+                        Text(snap.device.map { $0.volume?.name ?? $0.name } ?? "Nenhum dispositivo")
+                            .font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        StatusDot(kind: snap.device?.isConnected == true ? (snap.device?.problem == nil ? .success : .attention) : .outlined)
+                    }
+                    Text(capacity(snap))
+                        .font(.system(size: 10)).foregroundStyle(MirrorPalette.muted).monospacedDigit()
+                        .padding(.leading, 26)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 6).padding(.horizontal, 6)
+            .hoverHighlight()
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .padding(.horizontal, -6)
+            .padding(.top, 6)
+            .help(snap.device == nil ? "Escolher o dispositivo" : "Abrir o dispositivo")
+            HStack {
+                Text("Local · Offline")
+                Spacer()
+                Text((Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String).map { "Versão \($0)" } ?? "")
+            }
+            .font(.system(size: 10)).foregroundStyle(MirrorPalette.dim)
+            .padding(.top, 15)
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func capacity(_ snap: StatusSnapshot) -> String {
+        guard let device = snap.device else { return "Escolha onde guardar as cópias" }
+        if device.problem != nil { return "Verificação necessária" }
+        guard device.isConnected, let volume = device.volume else {
+            return snap.deviceEjected ? "Ejetado · aguardando conexão" : "Aguardando conexão"
+        }
+        return "\(Fmt.bytes(volume.availableCapacity)) disponíveis"
     }
 }

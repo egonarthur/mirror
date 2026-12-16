@@ -22,6 +22,8 @@ public final class MirrorService: @unchecked Sendable {
         /// sleeping hard disk needs to spin up.
         public var deviceTimeout: TimeInterval
         public var healthLimits: HealthMonitor.Limits
+        /// When a folder counts as being changed continuously, and how long its syncs may wait (1.5.0).
+        public var churnLimits: ChurnMonitor.Limits = .standard
 
         public init(supportDirectory: URL, preferences: Preferences = Preferences(), observeSystemEvents: Bool = true,
                     watchFiles: Bool = true, volumes: @escaping @Sendable () -> [VolumeInfo] = { VolumeInspector.externalVolumes() },
@@ -85,6 +87,10 @@ public final class MirrorService: @unchecked Sendable {
     private let control = DispatchQueue(label: "mirror.control", qos: .utility)
     private var worker = DispatchQueue(label: "mirror.worker", qos: .utility)
     private let progress = JobProgress()
+    /// Folders changed continuously on a large scale (control queue only).
+    private var churn: [UUID: ChurnMonitor] = [:]
+    /// Folders the user asked to sync now: not held back once, even while changing continuously.
+    private var manualSync = Set<UUID>()
 
     // State (control queue only).
     private var config = AppConfig()
@@ -277,7 +283,12 @@ public final class MirrorService: @unchecked Sendable {
 
     private func updateActivityAssertion() {
         runningCancel.withLock { $0 = job?.cancel }
-        let pending = runtime.values.contains { !$0.dirty.isEmpty || $0.needsFull }
+        let now = Date()
+        let pending = runtime.contains { id, rt in
+            guard !rt.dirty.isEmpty || rt.needsFull else { return false }
+            // Held back by continuous changes: the wake timer covers it (the app may nap until then).
+            return config.folders.first { $0.id == id }.map { heldBack($0, now: now) == nil } ?? true
+        }
         let needed = Self.needsActivity(jobRunning: job != nil, canRun: canRun, pendingWork: pending, nextWake: wakeAt)
         if needed, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Espelhando arquivos")
@@ -489,6 +500,7 @@ public final class MirrorService: @unchecked Sendable {
             for f in config.folders where id == nil || f.id == id {
                 runtime[f.id]?.needsFull = true
                 runtime[f.id]?.sourceRetryAt = nil
+                manualSync.insert(f.id)
             }
             spaceExhaustedAt = nil
             deviceRetryAt = nil
@@ -943,6 +955,7 @@ public final class MirrorService: @unchecked Sendable {
     private func handle(_ events: [FSEventsWatcher.Event]) {
         let now = Date()
         var touched = false
+        var counts: [UUID: Int] = [:]
         for e in events {
             if e.idsWrapped { continue }
             var path = e.path
@@ -950,6 +963,7 @@ public final class MirrorService: @unchecked Sendable {
             for f in config.folders where path == f.sourcePath || path.hasPrefix(f.sourcePath + "/") || f.sourcePath.hasPrefix(path + "/") {
             guard var rt = runtime[f.id] else { continue }
             touched = true
+            counts[f.id, default: 0] += 1
             if e.rootChanged || f.sourcePath.hasPrefix(path + "/") {
                 rt.needsFull = true; rt.sourceRetryAt = nil
             } else if e.eventsWereDropped {
@@ -967,11 +981,27 @@ public final class MirrorService: @unchecked Sendable {
             }
         }
         guard touched else { return }
+        for (id, count) in counts {
+            var monitor = churn[id] ?? ChurnMonitor(limits: env.churnLimits)
+            if monitor.record(count, at: now) == .started, let f = config.folders.first(where: { $0.id == id }) {
+                store.tech(.info, "churn", "\(f.displayName): continuous changes; syncs wait for calm or \(Int(env.churnLimits.checkInterval))s")
+                store.record(ActivityEntry(kind: .info, result: .info, folderID: f.id, folderName: f.displayName,
+                                           message: "\(f.displayName) está sendo alterada continuamente. A cópia será feita quando as alterações pararem ou, no máximo, a cada hora."))
+            }
+            churn[id] = monitor
+        }
         updateActivityAssertion()
         // The audit gives way at the end of the file it is verifying (it resumes afterwards from there).
         if let j = job, j.isAudit { j.yield.cancel(.superseded) }
         publishSoon()
         kick()
+    }
+
+    static func clock(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "pt_BR")
+        f.dateFormat = "HH:mm"
+        return f.string(from: date)
     }
 
     static func isInsideExcluded(_ rel: String, _ matcher: ExclusionMatcher) -> Bool { matcher.isInsideExcluded(rel) }
@@ -989,11 +1019,13 @@ public final class MirrorService: @unchecked Sendable {
         let now = Date()
         var nextWake: Date?
         func wake(_ d: Date) { nextWake = min(nextWake ?? d, d) }
+        refreshChurn(now: now)
 
         // 1. Folders that need a full reconciliation (startup, reconnection, wake, settings, periodic).
         for f in config.folders where f.isActive {
             guard let rt = runtime[f.id], rt.needsFull, rt.held == nil else { continue }
             if let retry = rt.sourceRetryAt, retry > now { wake(retry); continue }
+            if let until = heldBack(f, now: now) { wake(until); continue }
             startSync(f, scopes: [.full], full: true, ctx: ctx)
             return
         }
@@ -1002,6 +1034,7 @@ public final class MirrorService: @unchecked Sendable {
         var dueFolder: (FolderMapping, Date)?
         for f in config.folders where f.isActive {
             guard let rt = runtime[f.id], !rt.dirty.isEmpty, rt.sourceProblem == nil else { continue }
+            if let until = heldBack(f, now: now) { wake(until); continue }
             let due = min((rt.lastEventAt ?? now).addingTimeInterval(env.debounce), (rt.firstDirtyAt ?? now).addingTimeInterval(env.maxDebounce))
             if due <= now {
                 let waiting = rt.firstDirtyAt ?? now
@@ -1015,7 +1048,7 @@ public final class MirrorService: @unchecked Sendable {
             return
         }
         // 3. Retries of pending items (bounded query: only what is due, plus the next due date).
-        let runnable = Set(config.folders.filter { $0.isActive && runtime[$0.id]?.sourceProblem == nil }.map(\.id))
+        let runnable = Set(config.folders.filter { $0.isActive && runtime[$0.id]?.sourceProblem == nil && heldBack($0, now: now) == nil }.map(\.id))
         var dueScopes: [UUID: Set<SyncScope>] = [:]
         for issue in store.dueIssues(now: now, limit: 500) where runnable.contains(issue.folderID) {
             guard let f = config.folders.first(where: { $0.id == issue.folderID }) else { continue }
@@ -1061,7 +1094,27 @@ public final class MirrorService: @unchecked Sendable {
 
     private func auditEligible(_ f: FolderMapping) -> Bool {
         guard f.isActive, let rt = runtime[f.id] else { return false }
-        return rt.verified && rt.held == nil && rt.sourceProblem == nil
+        return rt.verified && rt.held == nil && rt.sourceProblem == nil && churn[f.id]?.isChurning != true
+    }
+
+    /// Ends the continuous-change state of folders whose changes have stopped (their queued work then runs).
+    private func refreshChurn(now: Date) {
+        for (id, var monitor) in churn {
+            guard let f = config.folders.first(where: { $0.id == id }) else { churn[id] = nil; continue }
+            if monitor.refresh(now: now) == .ended {
+                store.tech(.info, "churn", "\(f.displayName): changes stopped")
+                store.record(ActivityEntry(kind: .info, result: .info, folderID: f.id, folderName: f.displayName,
+                                           message: "As alterações em \(f.displayName) pararam. A pasta será sincronizada agora."))
+            }
+            churn[id] = monitor
+        }
+    }
+
+    /// When a folder changing continuously may be synced again; nil when it is not held back. A folder still
+    /// making its first copy, or one the user asked to sync now, is never held back.
+    private func heldBack(_ f: FolderMapping, now: Date) -> Date? {
+        guard let until = churn[f.id]?.heldUntil(now: now), !manualSync.contains(f.id) else { return nil }
+        return store.stats(folderID: f.id).initialDone ? until : nil
     }
 
     static func auditKey(_ id: UUID) -> String { "audit.progress.\(id.uuidString)" }
@@ -1083,6 +1136,8 @@ public final class MirrorService: @unchecked Sendable {
         let gen = generation
         let token = CancellationToken()
         var rt = runtime[f.id] ?? FolderRuntime()
+        manualSync.remove(f.id)
+        churn[f.id]?.checked(at: Date())
         // Only what this job covers leaves the queue. A retry job must not swallow changes that are still in
         // their quiet period elsewhere in the folder (they were lost until the next event or hourly pass).
         rt.dirty = full ? [] : Self.remainingDirty(rt.dirty, after: scopes)
@@ -1456,8 +1511,10 @@ public final class MirrorService: @unchecked Sendable {
             break
         }
         let p = progress.snapshot
-        let pendingSince = runtime.values.compactMap(\.firstDirtyAt).min()
-        let hasWork = runtime.values.contains { $0.needsFull || !$0.dirty.isEmpty }
+        // Work held back by a folder changing continuously is scheduled, not stuck.
+        let schedulable = runtime.filter { id, _ in config.folders.first { $0.id == id }.map { heldBack($0, now: now) == nil } ?? true }.values
+        let pendingSince = schedulable.compactMap(\.firstDirtyAt).min()
+        let hasWork = schedulable.contains { $0.needsFull || !$0.dirty.isEmpty }
         let input = HealthMonitor.Input(jobRunning: job != nil, lastProgressAt: job == nil ? nil : max(p.lastProgressAt, job!.startedAt),
                                         stallCancelRequestedAt: job?.stallCancelRequestedAt, schedulableWork: hasWork,
                                         workPendingSince: pendingSince, canRun: canRun,
@@ -1589,6 +1646,10 @@ public final class MirrorService: @unchecked Sendable {
             else if rt.destinationReplaced { status = .attention; detail = "A pasta de destino tem arquivos que não foram copiados pelo Mirror. Nada foi alterado nela." }
             else if ready == nil { status = .waitingDevice }
             else if running { status = stats.initialDone ? .syncing : .initialCopy }
+            else if let until = heldBack(f, now: Date()) {
+                status = .changing
+                detail = "Muitas alterações seguidas. A cópia será feita quando elas pararem ou, no máximo, às \(Self.clock(until))."
+            }
             else if rt.needsFull || !rt.dirty.isEmpty || !rt.verified { status = .pending }
             else if fIssues.contains(where: \.needsAttention) { status = .attention; detail = "\(fIssues.filter(\.needsAttention).count) item(ns) precisam de atenção." }
             else if fIssues.contains(where: { $0.kind == .busy }) { status = .waitingFile; detail = "Aguardando o arquivo terminar de ser salvo." }
@@ -1648,6 +1709,8 @@ public final class MirrorService: @unchecked Sendable {
             overall = .syncing; message = "Copiando alterações para o dispositivo."
         } else if statuses.contains(.pending) {
             overall = .preparing; message = "Verificando as pastas."
+        } else if statuses.contains(.changing) {
+            overall = .changing; message = "Uma pasta está em alteração contínua. A cópia será feita quando as alterações pararem ou, no máximo, a cada hora."
         } else if statuses.contains(.waitingFile) {
             overall = .waitingFile; message = "Aguardando o arquivo terminar de ser salvo."
         } else if statuses.contains(.partial) {
@@ -1665,6 +1728,7 @@ public final class MirrorService: @unchecked Sendable {
                                     currentItem: p.currentItem,
                                     currentItemFraction: p.currentItemBytes > 0 ? Double(p.currentItemCopied) / Double(p.currentItemBytes) : nil,
                                     itemsDone: p.itemsDone, bytesDone: p.bytesDone)
+            prog?.bytesInFlight = p.currentItemCopied
         }
         let deviceSnap = config.destination.map { d in
             var snap = DeviceSnapshot(name: d.volumeName, isConnected: ready != nil, volume: ready != nil ? (liveVolume ?? currentVolume) : currentVolume,
@@ -2157,6 +2221,7 @@ extension MirrorService {
     /// Space on the device, from the volume's figures and the last complete passes (no scan).
     private func storageSummary(_ vol: VolumeInfo, folders: [FolderSnapshot]) -> StorageSummary {
         var managed: Int64 = 0, sources: Int64 = 0, pending: Int64 = 0
+        var firstCopies: [UUID: StorageSummary.FirstCopyProgress] = [:]
         for f in folders {
             let estimate = store.meta(Self.estimateKey(f.id)).flatMap(Int64.init)
             let size = f.totalBytes > 0 ? f.totalBytes : (estimate ?? 0)
@@ -2174,13 +2239,16 @@ extension MirrorService {
             let size = f.totalBytes > 0 ? f.totalBytes : (store.meta(Self.estimateKey(f.id)).flatMap(Int64.init) ?? 0)
             managed += copied
             pending -= min(copied, size)
+            firstCopies[f.id] = StorageSummary.FirstCopyProgress(copied: min(copied, size), total: size)
         }
         // The volume's figures are refreshed by the health check (every 30 s), while the copies' share moves
         // with each file: Mirror's share is never cut down to a stale "used"; the rest of "used" is other files.
         let used = max(0, vol.totalCapacity - vol.availableCapacity)
         managed = min(managed, vol.totalCapacity)
         pending = max(0, pending)
-        return StorageSummary(capacity: vol.totalCapacity, free: vol.availableCapacity, managedEstimate: managed,
-                              otherEstimate: max(0, used - managed), sourcesBytes: sources, pendingEstimate: pending)
+        var summary = StorageSummary(capacity: vol.totalCapacity, free: vol.availableCapacity, managedEstimate: managed,
+                                     otherEstimate: max(0, used - managed), sourcesBytes: sources, pendingEstimate: pending)
+        summary.firstCopies = firstCopies
+        return summary
     }
 }

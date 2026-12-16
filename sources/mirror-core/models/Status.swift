@@ -3,6 +3,8 @@ import Foundation
 /// Overall state shown in the menu bar and the overview. Ordered from most to least urgent.
 public enum OverallStatus: String, Sendable, Hashable {
     case notConfigured, critical, attention, paused, waitingDevice, initialCopy, syncing, preparing, waitingFile, partial, noFolders, synced
+    /// A folder is being changed continuously: it is synced when the changes stop, or once an hour (1.5.0).
+    case changing
 
     public var title: String {
         switch self {
@@ -15,6 +17,7 @@ public enum OverallStatus: String, Sendable, Hashable {
         case .syncing: return "Sincronizando"
         case .preparing: return "Preparando sincronização"
         case .waitingFile: return "Aguardando arquivo"
+        case .changing: return "Pasta em alteração contínua"
         case .partial: return "Sincronizado parcialmente"
         case .noFolders: return "Nenhuma pasta selecionada"
         case .synced: return "Tudo sincronizado"
@@ -30,6 +33,7 @@ public enum OverallStatus: String, Sendable, Hashable {
         case .waitingDevice: return "externaldrive.badge.xmark"
         case .initialCopy, .syncing, .preparing: return "arrow.triangle.2.circlepath"
         case .waitingFile: return "clock.fill"
+        case .changing: return "clock.arrow.circlepath"
         case .partial: return "checkmark.circle.badge.questionmark"
         case .noFolders: return "folder.badge.plus"
         case .synced: return "checkmark.circle.fill"
@@ -40,7 +44,7 @@ public enum OverallStatus: String, Sendable, Hashable {
     public var menuBarSymbol: String {
         switch self {
         case .synced: return "externaldrive.fill.badge.checkmark"
-        case .initialCopy, .syncing, .preparing, .waitingFile: return "arrow.triangle.2.circlepath.circle"
+        case .initialCopy, .syncing, .preparing, .waitingFile, .changing: return "arrow.triangle.2.circlepath.circle"
         case .waitingDevice, .notConfigured: return "externaldrive.badge.questionmark"
         case .paused: return "pause.circle"
         case .attention, .critical, .partial: return "exclamationmark.triangle"
@@ -55,6 +59,8 @@ public enum FolderStatus: String, Sendable, Hashable {
     case synced, syncing, initialCopy, pending, waitingDevice, waitingFile, paused, sourceUnavailable, needsConfirmation, attention, partial
     /// Not yet authorized on the current device (1.0.6).
     case awaitingAuthorization
+    /// Changed continuously on a large scale: synced when the changes stop, or once an hour (1.5.0).
+    case changing
 
     public var title: String {
         switch self {
@@ -70,6 +76,7 @@ public enum FolderStatus: String, Sendable, Hashable {
         case .attention: return "Atenção necessária"
         case .partial: return "Sincronizada parcialmente"
         case .awaitingAuthorization: return "Aguardando autorização"
+        case .changing: return "Em alteração contínua"
         }
     }
 
@@ -84,6 +91,7 @@ public enum FolderStatus: String, Sendable, Hashable {
         case .needsConfirmation, .attention: return "exclamationmark.triangle.fill"
         case .partial: return "checkmark.circle.badge.questionmark"
         case .awaitingAuthorization: return "lock.circle"
+        case .changing: return "clock.arrow.circlepath"
         }
     }
 }
@@ -167,6 +175,9 @@ public struct ProgressSnapshot: Sendable, Hashable {
     public var currentItemFraction: Double?
     public var itemsDone: Int
     public var bytesDone: Int64
+    /// Bytes already written of the item being copied (not yet counted in `bytesDone`). Lets the interface
+    /// measure the transfer rate while a large file is copied.
+    public var bytesInFlight: Int64 = 0
 
     public init(folderName: String?, phase: JobProgress.Phase, currentItem: String?, currentItemFraction: Double?, itemsDone: Int, bytesDone: Int64) {
         self.folderName = folderName

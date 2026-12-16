@@ -10,20 +10,34 @@ struct MenuBarView: View {
         let snap = model.snapshot
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                SnapshotStatusSymbol(snapshot: snap, size: 22)
+                MirrorMark(height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Presentation.statusTitle(snap)).font(.headline)
+                    HStack(spacing: 6) {
+                        StatusDot(kind: model.serviceUnresponsive ? .attention : snap.overall.dot, size: 6)
+                        Text(Presentation.setupStep(snap) == nil ? Presentation.heroTitle(snap) : Presentation.statusTitle(snap))
+                            .font(.system(size: 13, weight: .semibold))
+                    }
                     if let subtitle = Presentation.statusSubtitle(snap) {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(subtitle).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
 
-            if !model.serviceUnresponsive, let p = snap.progress {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let f = p.currentItemFraction { ProgressView("Arquivo atual", value: f).controlSize(.small) }
-                    else { ProgressView().progressViewStyle(.linear).controlSize(.small) }
+            if !model.serviceUnresponsive, Presentation.setupStep(snap) == nil {
+                let meter = Presentation.meter(snap)
+                if snap.progress != nil || meter.fraction.map({ $0 < 1 }) == true {
+                    VStack(alignment: .leading, spacing: 5) {
+                        MetalProgressBar(fraction: meter.fraction, height: 6, active: snap.overall.isActive && !snap.isPaused)
+                        HStack {
+                            Text(meterText(meter))
+                            Spacer()
+                            if let rate = model.transferRate.bytesPerSecond, snap.progress != nil {
+                                Text(Fmt.bytes(Int64(rate)) + "/s")
+                            }
+                        }
+                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(MirrorPalette.muted)
+                    }
                 }
             }
 
@@ -65,6 +79,19 @@ struct MenuBarView: View {
         }
         .padding(16)
         .frame(width: 312)
+        .background(MirrorPalette.canvas)
+        .foregroundStyle(MirrorPalette.text)
+        .tint(MirrorPalette.accent)
+    }
+
+    private func meterText(_ meter: Presentation.Meter) -> String {
+        switch meter {
+        case .firstCopy(let copied, let total):
+            return "\(Int((Double(copied) / Double(max(1, total)) * 100).rounded(.down)))% · \(Fmt.bytes(copied)) de \(Fmt.bytes(total))"
+        case .transfer(let items, let bytes): return "\(Fmt.count(items)) \(items == 1 ? "arquivo" : "arquivos") · \(Fmt.bytes(bytes))"
+        case .complete: return "Réplica completa"
+        case .unknown: return "Aguardando"
+        }
     }
 
     private func deviceLine(_ snap: StatusSnapshot) -> String {
@@ -74,8 +101,8 @@ struct MenuBarView: View {
         return "\(name) — \(Fmt.bytes(v.availableCapacity)) livres"
     }
 
-    private func info(_ symbol: String, _ text: String, tint: Color = .secondary) -> some View {
-        Label(text, systemImage: symbol).font(.caption).foregroundStyle(tint).lineLimit(2)
+    private func info(_ symbol: String, _ text: String) -> some View {
+        Label(text, systemImage: symbol).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted).lineLimit(2)
     }
 }
 
@@ -92,7 +119,7 @@ private struct MenuButton: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
-                .background(hover && enabled ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(hover && enabled ? MirrorPalette.hover : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

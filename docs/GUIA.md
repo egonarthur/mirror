@@ -53,21 +53,21 @@ O caminho final de cada cópia, o tamanho estimado e o espaço livre aparecem an
 Depois de confirmar o destino da associação, a primeira cópia começa sozinha; o tempo depende do volume de dados. Depois disso, só as alterações são
 copiadas, em poucos segundos.
 
-Em **Pastas**, cada associação mostra a origem no Mac e o destino no dispositivo. Abra **Detalhes › Caminhos completos** para consultar ou copiar os caminhos. Os botões permitem pausar, retomar ou autorizar; o menu **⋯** mantém as demais ações.
+Em **Pastas**, cada associação mostra o tamanho, o número de arquivos e o destino. Clique na pasta para ver o resumo: origem, destino, última sincronização e itens ignorados. Os botões permitem sincronizar, alterar destino ou autorizar e pausar; o menu **Mais** mantém as demais ações.
 
-**Mudar o destino depois:** menu da pasta (**⋯**) › **Alterar destino…**.
+**Mudar o destino depois:** abra a pasta e clique em **Alterar destino** (ou **Mais › Alterar destino…**).
 
 - A tela mostra o caminho atual e o novo, e o espaço necessário.
 - A cópia antiga **fica onde está**; o Mirror só deixa de atualizá-la. Apague-a pelo Finder se não
   precisar mais dela.
 - Em SSD formatado em APFS, a cópia atual pode ser reaproveitada sem copiar tudo de novo.
 
-**Pasta padrão:** em **Dispositivos › Destino para novas pastas**, escolha onde as novas cópias são criadas.
+**Pasta padrão:** em **Dispositivo › Configuração › Pasta padrão para novas cópias**, escolha onde as novas cópias são criadas.
 
-**Remover a seleção:** na aba **Dispositivos**, clique em **Remover seleção…** no menu **⋯** do disco atual. Você pode ficar sem destino. As origens configuradas e as cópias existentes são mantidas.
+**Remover a seleção:** na aba **Dispositivo**, abra o menu **⋯** no topo e escolha **Remover seleção…**. Você pode ficar sem destino. As origens configuradas e as cópias existentes são mantidas.
 
 **Trocar de dispositivo:** conectar um SSD, HD ou pen-drive não faz o Mirror usá-lo. Só o dispositivo
-escolhido em **Dispositivos › Trocar dispositivo…** é usado. Mesmo depois de escolhido, nenhuma pasta é
+escolhido em **Dispositivo › Trocar dispositivo** é usado. Mesmo depois de escolhido, nenhuma pasta é
 copiada para ele automaticamente: cada uma aparece como **Aguardando autorização** até você clicar em
 **Autorizar…** e escolher onde a cópia fica. Ao voltar para um dispositivo usado antes, as pastas
 autorizadas nele retomam os mesmos lugares.
@@ -76,7 +76,7 @@ autorizadas nele retomam os mesmos lugares.
 nela e pergunta o que fazer: usar a pasta mesmo assim (as exclusões esperam a sua confirmação) ou
 escolher outro destino.
 
-**Espaço:** a Visão geral mostra o espaço usado pelo Mirror, por outros arquivos, o espaço livre
+**Espaço:** a aba **Dispositivo** mostra o espaço usado pelo Mirror, por outros arquivos, o espaço livre
 agora, o que falta copiar e o espaço livre previsto ao concluir. Os valores marcados com ≈ são
 estimados a partir das sincronizações, sem varreduras extras.
 
@@ -113,6 +113,7 @@ Para revê-las: **Ajustes do Sistema › Privacidade e Segurança › Arquivos e
 | **Sincronizando** / **Realizando primeira cópia** | Copiando agora |
 | **Preparando sincronização** | Conferindo as pastas, por exemplo ao abrir o app, ao reconectar o dispositivo ou ao acordar o Mac |
 | **Aguardando arquivo** | Um arquivo ainda está sendo salvo por outro app; ele é copiado assim que terminar |
+| **Pasta em alteração contínua** | Uma pasta está recebendo muitas alterações seguidas há vários minutos (por exemplo, um app gerando ou regravando muitos arquivos). Em vez de copiar sem parar, o Mirror espera as alterações pararem (2 minutos de calma) e, enquanto isso, confere a pasta no máximo a cada hora. Nada é perdido; **Sincronizar** copia na hora |
 | **Sincronização pausada** | Você pausou; nada é copiado até retomar |
 | **Dispositivo ejetado** | Você ejetou o dispositivo. Não é um erro: a sincronização volta sozinha ao reconectar |
 | **Dispositivo desconectado** | O dispositivo não está presente (cabo removido, desligado ou ausente). Também volta sozinho |
@@ -123,7 +124,7 @@ A **Visão geral** mostra separadamente a **última sincronização concluída**
 **conectado** agora. O Mirror só mostra **Tudo sincronizado** depois de conferir. Com o dispositivo
 ausente, ele nunca afirma isso.
 
-Na **Visão geral**, expanda **Detalhes da transferência** para ver o arquivo atual e o total já copiado. Abra **Itens pendentes** para consultar a causa e as ações disponíveis. **Dados técnicos** reúne caminho relativo, código e número de tentativas.
+Na **Visão geral**, o painel central mostra o caminho Mac → dispositivo, o progresso, a velocidade e o tempo restante (veja abaixo, em “Interface da versão 1.4.0”). Itens pendentes aparecem num aviso com **Ver pasta**; nos detalhes da pasta, **itens pendentes** mostra a causa e as ações disponíveis, e o ícone ⓘ de cada item reúne caminho relativo, código e número de tentativas.
 
 ## 7. Ejetar o dispositivo com segurança
 
@@ -227,14 +228,51 @@ Se reinstalar o Mirror, escolher o mesmo dispositivo e adicionar de novo as mesm
 **Reutilizar cópia**, sem copiar tudo outra vez.
 
 
-## Interface da versão 1.2.0
+## Interface da versão 1.4.0
 
-- **Visão geral:** o título vem do estado real do serviço. Logo abaixo, “Última sincronização” indica a passada mais recente de uma pasta (não garante que todas estejam atualizadas) e quantas alterações estão na fila. Itens que precisam de atenção aparecem logo depois do estado, antes do progresso, do dispositivo e das pastas. O percentual é do arquivo atual. Valores com ≈ são estimados; a explicação aparece ao parar o ponteiro sobre a barra de espaço.
-- **Dispositivos:** separa conexão, seleção e autorização por pasta; um dispositivo apenas conectado não recebe cópias. A pasta padrão e o identificador ficam nesta área.
-- **Pastas:** uma linha por pasta com destino, quantidade de arquivos e tamanho. **Detalhes** mostra os caminhos completos, os itens ignorados e os arquivos da origem. A autorização fica acessível na própria linha.
-- **Atividade:** registros por dia, busca e filtros. Selecione um registro e use **Ver detalhes…** (ou dê dois cliques) para consultar caminhos e informações técnicas. A exportação continua no menu da barra de ferramentas.
-- **Ajustes:** preferências gerais, integridade, proteção de exclusões e retenção do histórico.
+Identidade monocromática: preto, branco e tons de cinza, linhas finas e barras de progresso metálicas, nos
+modos claro e escuro. O tema é escolhido em **Ajustes › Tema da interface**; **Automático** segue o
+Mac. Na barra lateral ficam o logotipo pequeno, os grupos **Monitoramento** (Visão geral, Pastas, Dispositivo) e **Sistema**
+(Atividade, Ajustes) e, no rodapé, o dispositivo com o espaço livre.
+
+O estado é indicado pela forma do marcador e por cores suaves: ● verde quando concluído, ● cinza piscando
+enquanto trabalha, ○ vazado em pausa ou com o dispositivo ausente, ◆ amarelo quando algo precisa de um
+ajuste seu e ◆ vermelho para erros. A barra de progresso termina em verde quando a cópia está completa. As
+cores nunca são a única pista: o texto e a forma do marcador dizem o mesmo.
+
+Na barra lateral, o logotipo pequeno separa o topo da janela da navegação. A seleção desliza entre as
+abas, as páginas entram com uma transição curta e linhas, botões e atalhos reagem ao ponteiro. Com
+**Reduzir movimento** ativado no Mac, as animações contínuas param.
+
+- **Visão geral:** título e ação principal (pausar, retomar, sincronizar agora ou ver o dispositivo) e,
+  abaixo, o caminho **Este Mac → dispositivo**. O número grande é:
+  - na **primeira cópia**, o percentual do total estimado, com bytes copiados de bytes totais. **Tempo
+    restante** é calculado com a velocidade medida;
+  - numa **sincronização de alterações**, a quantidade de arquivos copiados nesta etapa. O motor copia
+    enquanto verifica, então o total só é conhecido no fim e não há percentual inventado: um trecho
+    desliza de ponta a ponta na barra, indicando atividade. A segunda medida passa a ser o progresso do
+    **arquivo atual**;
+  - com tudo em dia, **100%** e a quantidade de arquivos espelhados. Com o dispositivo ausente, **—**:
+    a ausência nunca aparece como cópia completa.
+
+  A velocidade é medida pela interface a partir do progresso informado pelo serviço; o motor não faz
+  nenhuma medição extra. Sem transferência em curso, as medidas passam a ser **Última sincronização** e
+  **Alterações na fila**. Decisões pendentes (exclusões em massa, destino ou origem substituídos,
+  autorização) e itens com problema aparecem como avisos com a ação ao lado. Abaixo ficam os resumos de
+  pastas e do dispositivo, com atalhos.
+- **Pastas:** uma linha por pasta, com o progresso da primeira cópia e o estado. Clique na pasta para abrir
+  um resumo curto logo abaixo dela (clique de novo para fechar): origem, destino, última sincronização,
+  itens ignorados, pendências (recolhidas) e as ações principais. O menu **Mais** reúne Finder, arquivos
+  da origem, itens ignorados, atividade e remoção.
+- **Dispositivo:** só o dispositivo escolhido: nome, conexão, espaço disponível e a barra Mirror / Outros /
+  Livre; **Configuração** (pasta padrão, reconhecimento) e **Detalhes técnicos** recolhidos (formato,
+  identificador, localização, área de controle). **Trocar dispositivo** fica no topo; **Remover seleção…**
+  no menu **⋯**. As pastas ficam só na aba **Pastas**.
+- **Atividade:** registros por dia, busca e filtros. Selecione um registro e use **Ver detalhes…** (ou dê
+  dois cliques) para consultar caminhos e informações técnicas. **Exportar** fica no topo da página.
+- **Ajustes:** cartões para geral (início com a sessão, notificações, tema), segurança das cópias,
+  integridade, ajustes avançados e sobre.
 
 A barra de armazenamento usa estimativas já fornecidas pelas sincronizações. Ao desconectar o dispositivo, ela deixa de exibir valores como se fossem atuais. Nenhuma varredura extra é feita para alimentar a interface.
 
-Na aba **Pastas**, abra **Detalhes › Ver arquivos da origem** para conferir os nomes e caminhos relativos no Mac. Use **Atualizar lista** após mudanças ou **Abrir origem no Finder** para ver todo o conteúdo. A prévia considera os itens ignorados e é limitada a até 250 entradas. O indicador de sincronização fica acima da lista.
+Na aba **Pastas**, abra a pasta e use **Mais › Ver arquivos da origem…** para conferir os nomes e caminhos relativos no Mac. Use **Atualizar lista** após mudanças ou **Abrir origem no Finder** para ver todo o conteúdo. A prévia considera os itens ignorados e é limitada a até 250 entradas. O indicador de sincronização fica acima da lista.
