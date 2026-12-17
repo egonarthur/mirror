@@ -1,7 +1,7 @@
 # Desempenho — resultados medidos
 
 Somente números medidos de fato; o que foi estimado está marcado como tal. As seções seguem a ordem em
-que as medições foram feitas (1.0.0 → 1.3.1). Os benchmarks completos foram refeitos pela última vez na
+que as medições foram feitas (1.0.0 → 1.5.1). Os benchmarks completos foram refeitos pela última vez na
 1.0.3; as versões seguintes mudaram a interface e regras de agendamento, não o caminho de cópia.
 
 **Referência atual (1.0.3, imagem APFS):** 100 mil arquivos pequenos — primeira cópia ≈21 min, varredura
@@ -178,3 +178,23 @@ Em imagens APFS descartáveis, `MIRROR_BENCH=1 scripts/test.sh --disk --filter i
 mediu 1,9 estados publicados por segundo com a interface visível e 0,5 com a janela fechada.
 O teste passou no limite de menos de uma atualização por segundo com a janela fechada.
 A medição é do serviço em teste durante uma primeira cópia, sem a interface SwiftUI em execução.
+
+## 1.5.1 — uso contínuo com alteração contínua (2026-12-17)
+
+`MIRROR_SOAK=20`, mesmo cenário da 1.0.1, com os limites de alteração contínua dez vezes menores
+(reconhecimento em ~1 min, calma de 12 s, conferência a cada 2 min): ≈11 mil alterações, desconexões a cada
+3 min, repouso a cada 2 min.
+
+| Medida | Resultado |
+|---|---|
+| Alteração contínua | reconhecida em < 30 s e mantida até o fim da carga |
+| Sincronizações durante a retenção | 10 (uma a cada 2 min, como previsto) |
+| Memória (RSS) | 15,1–19,3 MB em regime (24,4 MB na primeira cópia), sem tendência de alta |
+| Threads | 4–6 |
+| Descritores abertos | 20, constante em todas as amostras |
+| Banco local | 1,0–5,1 MB, oscilando com os *checkpoints* |
+| Conteúdo ao final | idêntico (SHA-256) |
+
+Uma execução anterior, com os limites reais, mediu 8,8–11,8 MB: nela a pasta ficou segurada sem
+sincronizar dos 4,5 min até o fim, então a memória menor não é comparável.
+

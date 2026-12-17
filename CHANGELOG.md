@@ -12,6 +12,12 @@ Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na
   histórico, e a entrada ficava atrás das cópias. Agora o teste tem duas fases: fluxo pesado até o
   reconhecimento, depois fluxo leve que mantém a pasta segurada até o estado aparecer. O histórico é lido
   por tipo. O comportamento do app não muda.
+- Testes: o teste de uso contínuo (`MIRROR_SOAK`) é anterior à 1.5.0 e falhava no fim. Sua carga constante é
+  justamente o que a 1.5.0 reconhece como alteração contínua: com os limites reais, a pasta ficava segurada
+  pelo resto da execução e o teste media uma pasta parada; no fim, a calma de 2 min passava do prazo de
+  120 s. Agora ele usa limites dez vezes menores (conferência a cada 2 min), verifica que a carga é
+  reconhecida e que a pasta continua sincronizando enquanto segurada, e espera a calma antes da conferência
+  final.
 
 ## 1.5.1 — 2026-12-17 (documentação e organização)
 
