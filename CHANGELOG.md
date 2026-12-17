@@ -2,7 +2,9 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
-## Não publicado
+## 1.5.2 — 2026-12-17 (testes)
+
+Sem mudança de comportamento do app: correções nos testes e medições de desempenho atualizadas.
 
 - Testes: a integração da pasta em alteração contínua falhava sempre na bateria completa com `--disk`
   (já na 1.5.0) e passava quando rodada sozinha. O serviço reconhecia o fluxo em ~3 s mesmo com a máquina
