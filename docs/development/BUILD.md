@@ -8,7 +8,7 @@ Guia para quem instala e usa o app, sem Terminal: [../GUIA.md](../GUIA.md).
 
 ## Gerar o aplicativo e o instalador
 ```sh
-scripts/build-app.sh              # → build/Mirror.app (release, arm64, assinatura ad hoc)
+scripts/build-app.sh              # → build/Mirror.app (release, arm64, assinatura estável ou ad hoc)
 scripts/make-dmg.sh               # → dist/Mirror-<versão>.dmg (+ .sha256)
 scripts/make-dmg.sh --rebuild     # recompila antes de empacotar
 ```
@@ -78,21 +78,50 @@ volumes removíveis) ao *requisito designado* da assinatura do app:
 
 | Opção | Custo | Requisitos | Limitações |
 |---|---|---|---|
-| *Ad hoc* (atual) | nenhum | nenhum | permissões podem ser pedidas após cada atualização |
-| Certificado autoassinado de "Assinatura de Código" (Acesso às Chaves › Assistente de Certificado › Criar um Certificado, tipo *Assinatura de Código*) | nenhum | criar uma vez e guardar com cuidado (exportar .p12 como cópia de segurança). Se o certificado for perdido, a próxima atualização volta a pedir permissões uma vez | vale só para este Mac e para quem confiar no certificado; não remove o aviso do Gatekeeper em DMGs baixados |
+| *Ad hoc* (sem certificado no chaveiro) | nenhum | nenhum | permissões podem ser pedidas após cada atualização |
+| Certificado autoassinado "Mirror - assinatura local" (**usado automaticamente** quando está no chaveiro) | nenhum | criar uma vez (abaixo). Se o certificado for perdido, a próxima atualização volta a pedir permissões uma vez | vale só para este Mac; não remove o aviso do Gatekeeper em DMGs baixados |
 | Certificado "Apple Development" (conta Apple gratuita) | nenhum | gerado pelo Xcode, que não está instalado; expira em 1 ano | mesmo efeito para o TCC; não serve para distribuição a terceiros |
 | "Developer ID Application" + notarização | Apple Developer Program, US$ 99/ano | conta paga; notarização envia o app à Apple pela internet a cada versão | única opção sem aviso do Gatekeeper em qualquer Mac. Contraria o princípio 100% offline apenas no momento do empacotamento, nunca no uso |
 
-Uso, com o certificado no chaveiro de login:
+**Como fica a escolha.** `build-app.sh` assina com o certificado "Mirror - assinatura local" se ele estiver
+no chaveiro de login, e *ad hoc* se não estiver. `MIRROR_SIGN_IDENTITY="Outro nome"` escolhe outro
+certificado. A mensagem "› Assinando com o certificado…" ou "› Assinando (ad hoc)…" mostra qual foi usado.
+
+**Criar o certificado (uma vez, offline).** Certificado autoassinado de 10 anos, só para assinatura de
+código; a chave privada fica apenas no chaveiro de login:
 ```sh
-security find-identity -v -p codesigning           # nome exato do certificado
-MIRROR_SIGN_IDENTITY="Nome do certificado" scripts/make-dmg.sh --rebuild
+D=$(mktemp -d) && cd "$D"
+cat > cfg.cnf <<'CNF'
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = Mirror - assinatura local
+[ext]
+basicConstraints = critical, CA:false
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+subjectKeyIdentifier = hash
+CNF
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config cfg.cnf -keyout key.pem -out cert.pem
+P=$(/usr/bin/openssl rand -hex 16)
+/usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -name "Mirror - assinatura local" -out m.p12 -passout pass:$P
+security import m.p12 -k ~/Library/Keychains/login.keychain-db -P "$P" -T /usr/bin/codesign
+rm -P key.pem m.p12; cd / && rm -rf "$D"
+security find-identity -p codesigning                # deve listar "Mirror - assinatura local"
 ```
+O certificado não precisa ser marcado como confiável: o macOS associa as permissões ao certificado em si,
+não a uma cadeia de confiança. Cópia de segurança: Acesso às Chaves › exportar o item como .p12.
 Ao trocar de *ad hoc* para certificado, as permissões são pedidas **uma última vez**. Depois, permanecem
 enquanto o mesmo certificado for usado.
 
-> **Não verificado:** a assinatura com certificado próprio e a manutenção das permissões entre
-> atualizações não foram testadas, porque nenhum certificado foi criado no chaveiro do usuário.
+**Verificado (1.6.0):** com o certificado no chaveiro, `build-app.sh` assina sem pedir senha, `codesign
+--verify --strict` aceita a assinatura e o requisito designado fica
+`identifier "local.mirror.Mirror" and certificate leaf = H"…"`, sem o hash do executável.
+`security find-identity` mostra `CSSMERR_TP_NOT_TRUSTED`; isso é esperado e não impede a assinatura.
+**Ainda não verificado:** que as permissões continuam valendo entre duas versões instaladas com o mesmo
+certificado. Para conferir, instale duas versões seguidas.
 
 ## Desinstalar
 Passo a passo para o usuário: [GUIA §15](../GUIA.md#15-desinstalar). Para desenvolvimento, além disso:

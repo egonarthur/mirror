@@ -273,7 +273,8 @@ reconecte.
   em segundos ou minutos, não no tempo da primeira cópia);
 - conferência `IGUAL`.
 
-O macOS **pode** pedir de novo as permissões de pastas (assinatura *ad hoc*). Registre se pediu.
+Registre se o macOS pediu de novo as permissões de pastas. Com o certificado local, isso só pode
+acontecer na primeira versão assinada com ele; com assinatura *ad hoc*, pode acontecer em toda versão.
 
 **Falha se:**
 - alguma pasta, preferência ou o dispositivo for esquecido;

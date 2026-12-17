@@ -2,6 +2,21 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.0 — 2026-12-17 (mais leve)
+
+Sem mudança no comportamento do espelho.
+
+- Permissões: `build-app.sh` assina com o certificado local "Mirror - assinatura local" quando ele está no
+  chaveiro de login, e *ad hoc* quando não está. Com o mesmo certificado em todas as versões, o macOS
+  reconhece a atualização como o mesmo app e mantém o acesso a Documentos, Mesa e volumes removíveis. A
+  primeira versão assinada com ele ainda pede as permissões uma vez. Como criar o certificado:
+  `docs/development/BUILD.md`.
+- Tamanho: o executável também perde os símbolos locais (`strip -S -x`), que só davam nomes a funções
+  internas em relatórios de falha. Passou de 6,2 MB para 3,1 MB; código e comportamento não mudam.
+- Código: `MirrorService.swift` (cerca de 2.200 linhas) foi dividido por assunto em cinco arquivos
+  (`MirrorService`, `+Folders`, `+Scheduling`, `+Status`, `+Destinations`). É só reorganização: nenhuma
+  regra mudou.
+
 ## 1.5.2 — 2026-12-17 (testes)
 
 Sem mudança de comportamento do app: correções nos testes e medições de desempenho atualizadas.

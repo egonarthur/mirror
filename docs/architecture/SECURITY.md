@@ -200,10 +200,13 @@ as garantias de §6 e §8.
   no Mac (`~/Library/Application Support/Mirror/mirror.sqlite`), com retenção de 30 dias.
 - Um único processo, sem agentes, daemons ou itens de segundo plano (D16). Início na sessão só por
   `SMAppService.mainApp`, a pedido do usuário.
-- Assinatura *ad hoc* com *hardened runtime*. O TCC associa permissões ao hash do executável, então cada
-  versão nova pode pedir as permissões de novo ([BUILD.md](../development/BUILD.md#assinatura-estável-e-permissões-do-macos-tcc)).
+- Assinatura com *hardened runtime*: pelo certificado local "Mirror - assinatura local" quando ele está no
+  chaveiro (as permissões continuam valendo entre versões), senão *ad hoc* (o TCC associa as permissões ao
+  hash do executável e cada versão nova pode pedi-las de novo). A chave privada fica só no chaveiro de
+  login, nunca no repositório ([BUILD.md](../development/BUILD.md#assinatura-estável-e-permissões-do-macos-tcc)).
   O app não é notarizado: na primeira abertura de um DMG baixado, o macOS pede **Abrir Mesmo Assim**.
-- O executável distribuído não carrega caminhos da máquina de compilação (`strip -S` antes de assinar),
+- O executável distribuído não carrega caminhos da máquina de compilação nem símbolos locais
+  (`strip -S -x` antes de assinar),
   nem as ferramentas de desenvolvimento (`--render-screens`, `MIRROR_TRACE` existem só em DEBUG).
   `make-dmg.sh` confere isso e que o app dentro do DMG tem o mesmo CDHash do app verificado.
 - Cada versão publica o SHA-256 do DMG (`.dmg.sha256`) para conferência do download.

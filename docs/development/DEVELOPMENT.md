@@ -21,8 +21,10 @@ sources/mirror-core/            MirrorCore: motor, sem interface, testável isol
                    segue links), SourcePreview, Planner (diff puro por diretório), SyncRunner (um trabalho),
                    DestinationOps (cópia segura, mkdir, remoção, rename, clone), RetryPolicy,
                    IntegrityAuditor (SHA-256 em streaming), FaultInjection (só testes)
-  service/         MirrorService (orquestração: filas control/worker, agendamento, dispositivo, eventos,
-                   notificações, snapshots), HealthMonitor (decisões puras do watchdog)
+  service/         MirrorService (estado, filas control/worker, ciclo de vida, comandos), dividido por
+                   assunto em MirrorService+Folders (pastas e dispositivo), +Scheduling (eventos,
+                   agendamento, trabalhos, conferência), +Status (saúde, notificações, snapshots),
+                   +Destinations (local das cópias); HealthMonitor (decisões puras do watchdog)
 sources/mirror-presentation/    MirrorPresentation: regras puras de exibição, sem E/S e sem estado;
                                 DestinationOption é a única tradução da escolha de local para o motor
 sources/mirror/                 Mirror: app SwiftUI

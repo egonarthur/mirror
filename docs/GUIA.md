@@ -1,7 +1,7 @@
 # Guia do Mirror — instalação e uso
 
 Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
-Válido para a versão 1.5.2.
+Válido para a versão 1.6.0.
 
 O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
 é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.
@@ -256,10 +256,10 @@ arquivos espelhados. Esses dados ficam fora do aplicativo:
 Na primeira abertura após a atualização, o Mirror só confere: compara as pastas com o dispositivo e
 copia apenas as diferenças, sem refazer a primeira cópia.
 
-**Permissões após atualizar:** o macOS pode pedir de novo o acesso a Documentos, Mesa ou volumes
-removíveis; basta permitir. Isso acontece porque o Mirror é assinado neste Mac, sem certificado da
-Apple, e cada compilação tem uma assinatura diferente. Para evitar, veja
-[development/BUILD.md](development/BUILD.md) › "Assinatura estável".
+**Permissões após atualizar:** se o Mirror foi compilado com o certificado local "Mirror - assinatura
+local", o macOS mantém o acesso a Documentos, Mesa e volumes removíveis entre versões; só a primeira
+versão assinada com ele pede de novo. Sem esse certificado, o macOS pode pedir o acesso após cada
+atualização; basta permitir. Veja [development/BUILD.md](development/BUILD.md) › "Assinatura estável".
 
 ## 15. Desinstalar
 

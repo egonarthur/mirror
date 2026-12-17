@@ -1,16 +1,16 @@
 #!/bin/zsh
-# Builds Mirror.app (release, arm64) without Xcode and signs it ad hoc.
+# Builds Mirror.app (release, arm64) without Xcode and signs it.
 # Usage: scripts/build-app.sh [version]        → build/Mirror.app
 #        scripts/build-app.sh --install        → also copies to /Applications (replacing the old copy)
-#        MIRROR_SIGN_IDENTITY="Nome do certificado" scripts/build-app.sh
-#            → signs with a code-signing certificate of your own instead of ad hoc. With the same certificate
-#              in every build, macOS recognizes updates as the same app and keeps the permissions granted
-#              (Documentos, Mesa, volumes removíveis). Ad hoc signatures change with every build.
+# Signature: the certificate "Mirror - assinatura local" when it is in the keychain (see docs/development/BUILD.md),
+# otherwise ad hoc. MIRROR_SIGN_IDENTITY="Nome" chooses another certificate. With the same certificate in every
+# build, macOS recognizes updates as the same app and keeps the permissions granted (Documentos, Mesa, volumes
+# removíveis); an ad hoc signature changes with every build, and macOS may ask again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 INSTALL=0
-VERSION="1.5.2"
+VERSION="1.6.0"
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
@@ -30,9 +30,10 @@ echo "› Montando $APP…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Mirror"
-# Remove only the debug map (STABS: absolute paths of the build machine). Code, exported symbols and
-# behavior are unchanged; it keeps the binary from carrying paths such as /Users/<name>/....
-strip -S "$APP/Contents/MacOS/Mirror"
+# Remove the debug map (STABS: absolute paths of the build machine, such as /Users/<name>/...) and the
+# local symbols, which only name internal functions in crash reports. Code and behavior are unchanged; the
+# executable is about half the size (1.6.0: 6.2 MB → 3.1 MB).
+strip -S -x "$APP/Contents/MacOS/Mirror"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" sources/mirror/resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
@@ -42,7 +43,12 @@ swift scripts/make-icon.swift "$ICONTMP" >/dev/null
 iconutil -c icns "$ICONTMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONTMP"
 
-IDENTITY="${MIRROR_SIGN_IDENTITY:--}"
+LOCAL_IDENTITY="Mirror - assinatura local"
+IDENTITY="${MIRROR_SIGN_IDENTITY:-}"
+if [[ -z "$IDENTITY" ]] && security find-identity -p codesigning 2>/dev/null | grep -qF "\"$LOCAL_IDENTITY\""; then
+  IDENTITY="$LOCAL_IDENTITY"
+fi
+IDENTITY="${IDENTITY:--}"
 if [[ "$IDENTITY" == "-" ]]; then echo "› Assinando (ad hoc)…"; else echo "› Assinando com o certificado \"$IDENTITY\"…"; fi
 codesign --force --sign "$IDENTITY" --options runtime --timestamp=none "$APP"
 codesign --verify --strict "$APP"
