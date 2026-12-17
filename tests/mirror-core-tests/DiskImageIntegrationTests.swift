@@ -239,11 +239,11 @@ struct DiskImageIntegrationTests {
         h.service.stop()
     }
 
-    @Test("1.5.0: pasta em alteração contínua espera a calma (ou a conferência periódica) e nada se perde", .timeLimit(.minutes(2)))
+    @Test("1.5.0: pasta em alteração contínua é reconhecida, espera a calma e nada se perde", .timeLimit(.minutes(4)))
     func continuousChanges() throws {
         // Scaled-down limits (FSEvents delivers about one batch per second): 1 s slots, 3 active slots and 20 events
-        // in 10 s; calm after 4 s; check every 8 s.
-        let limits = ChurnMonitor.Limits(slot: 1, window: 10, minActiveSlots: 3, minEvents: 20, calm: 4, checkInterval: 8)
+        // in 10 s; calm after 4 s. The periodic check (unit-tested in ChurnMonitorTests) is kept out of the way.
+        let limits = ChurnMonitor.Limits(slot: 1, window: 10, minActiveSlots: 3, minEvents: 20, calm: 4, checkInterval: 120)
         let h = try ServiceHarness(churn: limits)
         let img = try DiskImage(fs: "APFS", name: "MirrorChurn-\(Int.random(in: 1000...9999))", in: h.base)
         let mp = img.mountPath!
@@ -256,32 +256,44 @@ struct DiskImageIntegrationTests {
         let mirror = mp + "/Mirror/Trabalho"
         h.waitFor("first copy") { $0.overall == .synced }
 
-        // A build-like stream: many directories changed every 0.25 s, for several seconds.
+        let start = Date()
+        let seconds = { (d: Date?) in d.map { String(format: "%.1f s", $0.timeIntervalSince(start)) } ?? "never" }
+        func entered() -> Date? {
+            h.service.store.activities(ActivityFilter(kinds: [.info], limit: 100))
+                .filter { $0.message.contains("alterada continuamente") }.map(\.timestamp).min()
+        }
+
+        // 1. A build-like stream (many directories changed every 0.25 s) until the service recognizes it.
         var n = 0
-        func burst() {
+        var recognized: Date?
+        while Date().timeIntervalSince(start) < 30, recognized == nil {
             for d in 0..<8 { h.write("build/d\(d)/f\(n).o", "\(n)", age: 5) }
             n += 1
-        }
-        // Keeps changing until the service recognizes it (bounded), then a little longer while held back.
-        var sawChanging = false
-        var recognizedAt: Date?
-        let limit = Date().addingTimeInterval(30)
-        while Date() < limit, recognizedAt.map({ Date().timeIntervalSince($0) < 4 }) ?? true {
-            burst()
             Thread.sleep(forTimeInterval: 0.25)
-            if h.service.currentSnapshot().folders.first?.status == .changing {
-                sawChanging = true
-                recognizedAt = recognizedAt ?? Date()
-            }
+            recognized = entered()
         }
-        #expect(sawChanging, "a sustained, large stream of changes is recognized")
-        // Held back, not lost: once the changes stop, everything written arrives on the device.
-        let snap = h.waitFor("settled and synced", timeout: 40) { $0.overall == .synced }
+        #expect(recognized != nil, "a sustained, large stream of changes is recognized (stream ran \(seconds(Date())))")
+
+        // 2. Still changing, lightly: no calm, so the folder stays held back. A sync already running shows "syncing"
+        // and, under load, can take tens of seconds; once it ends the folder must show "changing" (1.5.1: a heavy
+        // stream with short periodic checks kept syncs back to back, and the state was never visible).
+        var t = 0
+        var shown: Date?
+        while Date().timeIntervalSince(start) < 120, shown.map({ Date().timeIntervalSince($0) < 2 }) ?? true {
+            h.write("build/trickle/t\(t).txt", "\(t)", age: 5)
+            t += 1
+            Thread.sleep(forTimeInterval: 0.5)
+            if shown == nil, h.service.currentSnapshot().folders.first?.status == .changing { shown = Date() }
+        }
+        #expect(shown != nil, "a held-back folder shows it (recognized at \(seconds(recognized)), stream stopped at \(seconds(Date())))")
+
+        // 3. Held back, not lost: once the changes stop, everything written arrives on the device.
+        let snap = h.waitFor("settled and synced", timeout: 90) { $0.overall == .synced }
         #expect(snap.folders.first?.status == .synced)
-        #expect(FileManager.default.fileExists(atPath: mirror + "/build/d7/f\(n - 1).o"), "last change mirrored")
+        #expect(FileManager.default.fileExists(atPath: mirror + "/build/d7/f\(n - 1).o"), "last burst mirrored")
+        #expect(FileManager.default.fileExists(atPath: mirror + "/build/trickle/t\(t - 1).txt"), "last change mirrored")
         #expect(FileManager.default.fileExists(atPath: mirror + "/base.txt"))
-        let activity = h.service.store.activities(ActivityFilter(limit: 500)).map(\.message)
-        #expect(activity.contains { $0.contains("alterada continuamente") }, "entering is recorded")
+        let activity = h.service.store.activities(ActivityFilter(kinds: [.info], limit: 100_000)).map(\.message)
         #expect(activity.contains { $0.contains("pararam") }, "leaving is recorded")
         h.service.stop()
     }

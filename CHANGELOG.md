@@ -2,6 +2,17 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## Não publicado
+
+- Testes: a integração da pasta em alteração contínua falhava sempre na bateria completa com `--disk`
+  (já na 1.5.0) e passava quando rodada sozinha. O serviço reconhecia o fluxo em ~3 s mesmo com a máquina
+  carregada; o problema era o teste. Com a conferência periódica reduzida a 8 s e as sincronizações mais
+  lentas sob carga, uma sincronização emendava na outra e a pasta aparecia como **Sincronizando** o tempo
+  todo, nunca como **Em alteração contínua**. Além disso, o teste lia só os 500 registros mais recentes do
+  histórico, e a entrada ficava atrás das cópias. Agora o teste tem duas fases: fluxo pesado até o
+  reconhecimento, depois fluxo leve que mantém a pasta segurada até o estado aparecer. O histórico é lido
+  por tipo. O comportamento do app não muda.
+
 ## 1.5.1 — 2026-12-17 (documentação e organização)
 
 Sem mudança de comportamento.
