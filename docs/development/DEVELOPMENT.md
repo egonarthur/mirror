@@ -2,38 +2,41 @@
 
 ## Organização
 
+Três módulos SwiftPM (`Package.swift`), cada um numa pasta de `sources/`, e uma pasta de testes para
+cada módulo testável. Subpastas agrupam por responsabilidade; não há subpasta com um arquivo só.
+
 ```
-sources/mirror-core/                 núcleo, sem interface (testável isoladamente)
-  models/        Configuration, VolumeInfo, Activity (log + Issue), Status (snapshots)
-  errors/        SyncFailure: classificação de errno por lado (origem/destino)
-  storage/       SQLiteDatabase (wrapper mínimo), MirrorStore (atividade, log técnico, pendências,
-                 estatísticas, exportação, retenção), ConfigStore (JSON atômico + .bak), Preferences
-  device-manager/ VolumeInspector (statfs + URLResourceValues), DestinationValidator (identidade,
-                 preparo, marcador), SystemEventsMonitor (NSWorkspace),
-                 UnmountApproval (aprovação de ejeção), DeviceGate
-  file-watcher/  FSEventsWatcher (stream único, nível de diretório)
-  safety/        DestinationGuard, SourceValidator, ExclusionMatcher + NameFolding
-  sync-engine/
-    scanning/    TreeScanner (readdir + fstatat, nunca segue links)
-    planning/    Planner (diff puro por diretório)
-    execution/   DestinationOps (cópia segura, mkdir, remoção, rename), SyncRunner (um job)
-    retry/       RetryPolicy
-    integrity/   IntegrityAuditor (SHA-256 em streaming)
-    SyncJob.swift  SyncScope, CancellationToken, JobProgress
-  health-monitor/ HealthMonitor (decisões puras do watchdog)
-  service/       MirrorService (orquestração: filas control/worker, agendamento, dispositivo,
-                 eventos, notificações, snapshots)
-sources/mirror/                     app SwiftUI
-  app/           MirrorApp (cenas), AppModel (ponte @Observable), AppDelegate (ciclo de vida,
-                 notificações, login), ScreenRenderer (apenas DEBUG)
-  features/      overview, devices, folders, activity, settings, menu-bar, onboarding
-  components/    StatusSymbol, FolderStatusBadge, CapacityBar, StorageBar, AttentionBanner, formatação;
-                 WorkspaceLayout (margens, títulos, estados vazios, paleta, botão principal)
-sources/mirror-presentation/         regras puras de apresentação, sem E/S e sem estado operacional;
-                                     DestinationOption: única tradução da escolha de local para o motor
-tests/mirror-presentation-tests/     projeções de conexão, autorização, caminhos e armazenamento
-tests/mirror-core-tests/
-scripts/         build-app.sh, make-dmg.sh, test.sh, make-icon.swift, make-dmg-background.swift
+sources/mirror-core/            MirrorCore: motor, sem interface, testável isoladamente
+  models/          Configuration (config, marcador, MassDeletionPolicy), VolumeInfo, Activity (log + Issue),
+                   Status (snapshots), DestinationPlans, SyncFailure (classificação de errno por lado)
+  storage/         SQLiteDatabase (wrapper mínimo), MirrorStore (atividade, log técnico, pendências,
+                   estatísticas, exportação, retenção), ConfigStore (JSON atômico + .bak) e Preferences
+  device-manager/  VolumeInspector (statfs + URLResourceValues), DestinationValidator (identidade, preparo,
+                   marcador), DeviceGate (E/S de dispositivo com espera limitada), SystemEventsMonitor
+                   (NSWorkspace), UnmountApproval (aprovação de ejeção)
+  file-watcher/    FSEventsWatcher (stream único, nível de diretório), ChurnMonitor (alteração contínua)
+  safety/          DestinationGuard (+ ManagedFolder), DestinationLayout, RootOwnership (modo raiz),
+                   SourceValidator, ExclusionMatcher (+ NameFolding)
+  sync-engine/     SyncJob (SyncScope, CancellationToken, JobProgress), TreeScanner (readdir + fstatat, nunca
+                   segue links), SourcePreview, Planner (diff puro por diretório), SyncRunner (um trabalho),
+                   DestinationOps (cópia segura, mkdir, remoção, rename, clone), RetryPolicy,
+                   IntegrityAuditor (SHA-256 em streaming), FaultInjection (só testes)
+  service/         MirrorService (orquestração: filas control/worker, agendamento, dispositivo, eventos,
+                   notificações, snapshots), HealthMonitor (decisões puras do watchdog)
+sources/mirror-presentation/    MirrorPresentation: regras puras de exibição, sem E/S e sem estado;
+                                DestinationOption é a única tradução da escolha de local para o motor
+sources/mirror/                 Mirror: app SwiftUI
+  app/             MirrorApp (cenas), AppModel (ponte @Observable), AppDelegate (ciclo de vida,
+                   notificações, login), ScreenRenderer (só DEBUG)
+  features/        uma tela por arquivo: OverviewView, FoldersView, DestinationSheets, SourceFilesView,
+                   DevicesView, DeviceSetupView, ActivityView, SettingsView, MenuBarView
+  components/      Components (formatação, selos de estado, barras de espaço), Identity (marca e glifos),
+                   WorkspaceLayout (margens, paleta, cartões, botões, progresso, avisos)
+  resources/       Info.plist (modelo; build-app.sh preenche versão e build)
+tests/mirror-core-tests/          motor, segurança, serviço, imagens de disco, simulação, desempenho
+tests/mirror-presentation-tests/  projeções de conexão, autorização, caminhos e armazenamento
+scripts/           build-app.sh, make-dmg.sh, test.sh, make-icon.swift, make-dmg-background.swift
+docs/              GUIA (usuário), architecture/ (como e por quê), development/ (como desenvolver e testar)
 ```
 
 ## Regras de código
@@ -43,7 +46,9 @@ scripts/         build-app.sh, make-dmg.sh, test.sh, make-icon.swift, make-dmg-b
 - E/S de sincronização: somente na fila `worker`, um job por vez.
 - Toda escrita no destino passa por `DestinationOps`, que passa por `DestinationGuard`.
 - Erros nunca são engolidos: viram pendência (`MirrorStore`) e/ou log técnico.
-- Swift 6 com concorrência estrita. Release compila sem avisos. O renderizador exclusivo de DEBUG usa captura de sua própria janela via `CGWindowListCreateImage`, API depreciada no macOS 14; o compilador avisa nessa configuração. Essa ferramenta não integra o app distribuído.
+- Swift 6 com concorrência estrita. Debug e release compilam sem avisos (1.5.0).
+- Textos de interface em português brasileiro, sem jargão técnico; detalhes técnicos vão ao log técnico.
+- Documentação muda junto com o código: `docs/` e o [CHANGELOG](../../CHANGELOG.md).
 
 ## Ferramentas de depuração
 - `MIRROR_TRACE=1` (build debug): ecoa o log técnico no stderr.

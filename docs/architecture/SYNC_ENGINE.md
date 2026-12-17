@@ -19,7 +19,9 @@ Um *job* = (pasta monitorada, conjunto de diretórios relativos, recursivo ou n�
 | Nova tentativa de pendência | diretório pai do item pendente |
 
 Escopos sujos por pasta são **coalescidos** (um ancestral recursivo absorve descendentes) e
-disparados após uma janela de quietude de **2 s** (máximo **10 s** sob eventos contínuos).
+disparados após uma janela de quietude de **2 s** (máximo **10 s** sob eventos contínuos). Uma pasta em
+**alteração contínua** por vários minutos espera a calma (2 min) ou, no máximo, 1 h
+([RELIABILITY.md](RELIABILITY.md#pasta-em-alteração-contínua-150-d28)).
 
 ## Pipeline por diretório
 
@@ -88,7 +90,9 @@ verificação semanal é a proteção.
    transferência a origem é reconferida a cada 64 MiB; mudança interrompe a cópia na hora.
 7. `lstat` do caminho da origem: se o inode mudou (renomeado/substituído) → descarta, re-planeja.
 8. Verifica tamanho do temporário == tamanho de referência.
-9. `DestinationGuard` (volume certo, caminho contido na raiz) → `rename(tmp, final)` **atômico**.
+9. `DestinationGuard` (volume certo, caminho contido na área da associação, identidade do marcador) →
+   `rename(tmp, final)` **atômico**. Onde o destino não pode existir ainda (modo raiz direta, clone de
+   destino) a instalação usa `renameatx_np(RENAME_EXCL)`, que nunca substitui um item surgido no meio.
 10. Falha em qualquer passo → temporário removido; cópia antiga intacta.
 
 Ao fim de cada *job*: `F_FULLFSYNC` no volume (esvazia o cache do dispositivo).

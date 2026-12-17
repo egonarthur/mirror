@@ -1,7 +1,7 @@
 # Guia do Mirror — instalação e uso
 
 Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
-Os testes físicos de homologação estão em [development/HOMOLOGACAO.md](development/HOMOLOGACAO.md).
+Válido para a versão 1.5.1.
 
 O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
 é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.
@@ -10,7 +10,7 @@ O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD
 
 ## 1. Instalar
 
-1. Dê dois cliques em **Mirror-1.3.4.dmg** para abrir a janela de instalação no Finder.
+1. Dê dois cliques em **Mirror-<versão>.dmg** para abrir a janela de instalação no Finder.
 2. Siga a seta e arraste o **Mirror** para **Aplicativos**.
 3. Ejete a imagem de instalação: no Finder, botão ⏏ ao lado de **Mirror** na barra lateral.
    O arquivo `.dmg` pode ser guardado ou apagado.
@@ -38,9 +38,15 @@ clique em **Abrir Mesmo Assim**.
 
 A etapa **Destino** aparece na janela principal após a escolha da origem. Use **Cancelar** para voltar.
 
-- **Nova pasta no dispositivo (recomendado)** permite informar o nome da pasta exclusiva no dispositivo.
-- **Raiz do dispositivo, sem criar pasta** coloca o conteúdo da origem no primeiro nível do dispositivo. O Mirror gerencia os itens que ele criou e preserva itens preexistentes. Se houver um nome em conflito, a cópia daquele item fica pendente. Esse modo aceita uma única associação por dispositivo.
-- **Escolher pasta existente…** usa uma pasta que já está no dispositivo. **Outros locais** mantém a pasta Mirror e a pasta com o nome da origem na raiz.
+- **Nova pasta no dispositivo (recomendado):** o Mirror cria uma pasta só para essa cópia, no primeiro
+  nível do dispositivo. O nome sugerido é o da pasta do Mac (por exemplo `/Volumes/SSD/Fotos`) e pode
+  ser trocado.
+- **Raiz do dispositivo, sem criar pasta:** o conteúdo da pasta do Mac fica solto no primeiro nível do
+  dispositivo. O Mirror só cuida dos itens que ele mesmo criou; o que já estava lá fica intacto, e um
+  item com nome em conflito fica pendente. Só uma pasta por dispositivo pode usar esse modo.
+- **Escolher pasta existente…:** usa uma pasta que já está no dispositivo.
+- **Outros locais:** **Dentro da pasta Mirror** (`/Volumes/SSD/Mirror/Fotos`) ou **Pasta com o nome da
+  origem na raiz**.
 
 Confirme **Iniciar espelhamento** para autorizar a associação.
 
@@ -63,6 +69,10 @@ Em **Pastas**, cada associação mostra o tamanho, o número de arquivos e o des
 - Em SSD formatado em APFS, a cópia atual pode ser reaproveitada sem copiar tudo de novo.
 
 **Pasta padrão:** em **Dispositivo › Configuração › Pasta padrão para novas cópias**, escolha onde as novas cópias são criadas.
+
+**A pasta `Mirror` no dispositivo** existe sempre, mesmo que nenhuma cópia fique nela: guarda, numa
+subpasta oculta `.mirror`, a identificação do dispositivo e as cópias em andamento. Não a apague enquanto
+usar o Mirror.
 
 **Remover a seleção:** na aba **Dispositivo**, abra o menu **⋯** no topo e escolha **Remover seleção…**. Você pode ficar sem destino. As origens configuradas e as cópias existentes são mantidas.
 
@@ -93,7 +103,44 @@ O macOS pede cada permissão no momento em que ela é necessária. Responda **Pe
 
 Para revê-las: **Ajustes do Sistema › Privacidade e Segurança › Arquivos e Pastas › Mirror**.
 
-## 6. Usar em segundo plano
+## 6. Conhecer a janela
+
+À esquerda ficam as abas: **Visão geral**, **Pastas** e **Dispositivo** (grupo Monitoramento),
+**Atividade** e **Ajustes** (grupo Sistema). No rodapé, o dispositivo e o espaço livre. O tema claro,
+escuro ou automático fica em **Ajustes › Tema da interface**.
+
+O estado aparece pela forma do marcador e pela cor: ● verde quando concluído, ● cinza piscando enquanto
+trabalha, ○ vazado em pausa ou com o dispositivo ausente, ◆ amarelo quando algo precisa de você e
+◆ vermelho para erros. A cor nunca é a única pista: o texto diz o mesmo. Com **Reduzir movimento**
+ativado no Mac, as animações param.
+
+- **Visão geral:** o estado, a ação principal (pausar, retomar, sincronizar agora) e o caminho
+  **Este Mac → dispositivo**. O número grande é:
+  - na **primeira cópia**, o percentual do total, com velocidade e **tempo restante**;
+  - numa **sincronização de alterações**, quantos arquivos já foram copiados. O total só é conhecido no
+    fim, então a barra mostra atividade em vez de um percentual, e a segunda medida é o progresso do
+    **arquivo atual**;
+  - com tudo em dia, **100%** e a quantidade de arquivos. Com o dispositivo ausente, **—**.
+
+  Sem cópia em andamento aparecem **Última sincronização** e **Alterações na fila**. O que precisa da
+  sua decisão (exclusões em grande quantidade, pasta substituída, autorização) aparece como aviso, com o
+  botão ao lado.
+- **Pastas:** uma linha por pasta. Clique para ver o resumo (origem, destino, última sincronização,
+  itens ignorados, pendências) e as ações; clique de novo para fechar. O menu **Mais** reúne Finder,
+  **Ver arquivos da origem…** (prévia de até 250 itens), itens ignorados, atividade e remoção.
+- **Dispositivo:** o dispositivo escolhido, conexão e espaço (Mirror, outros arquivos, livre). Em
+  **Configuração**, a pasta padrão; em **Detalhes técnicos**, formato e identificador. **Trocar
+  dispositivo** fica no topo; **Remover seleção…**, no menu **⋯**.
+- **Atividade:** o histórico por dia, com busca e filtros. **Ver detalhes…** (ou dois cliques) mostra
+  caminhos e informações técnicas. **Exportar** fica no topo.
+- **Ajustes:** início com a sessão, notificações e tema; proteção contra exclusões em grande quantidade;
+  conferência semanal das cópias (**Conferir agora**); frequência da revisão de todas as pastas e tempo
+  de histórico; sobre.
+
+Valores de espaço marcados com ≈ são estimados a partir das sincronizações; com o dispositivo
+desconectado, eles não aparecem como se fossem atuais.
+
+## 7. Usar em segundo plano
 
 - **Fechar a janela não para o Mirror.** Ele continua na barra de menus e segue copiando. Para reabrir
   a janela: ícone da barra de menus › **Abrir o Mirror**.
@@ -124,9 +171,9 @@ A **Visão geral** mostra separadamente a **última sincronização concluída**
 **conectado** agora. O Mirror só mostra **Tudo sincronizado** depois de conferir. Com o dispositivo
 ausente, ele nunca afirma isso.
 
-Na **Visão geral**, o painel central mostra o caminho Mac → dispositivo, o progresso, a velocidade e o tempo restante (veja abaixo, em “Interface da versão 1.4.0”). Itens pendentes aparecem num aviso com **Ver pasta**; nos detalhes da pasta, **itens pendentes** mostra a causa e as ações disponíveis, e o ícone ⓘ de cada item reúne caminho relativo, código e número de tentativas.
+Na **Visão geral**, o painel central mostra o caminho Mac → dispositivo, o progresso, a velocidade e o tempo restante (veja "Conhecer a janela", acima). Itens pendentes aparecem num aviso com **Ver pasta**; nos detalhes da pasta, **itens pendentes** mostra a causa e as ações disponíveis, e o ícone ⓘ de cada item reúne caminho relativo, código e número de tentativas.
 
-## 7. Ejetar o dispositivo com segurança
+## 8. Ejetar o dispositivo com segurança
 
 1. Clique em **Pausar sincronização** no Mirror. A pausa cancela a transferência em andamento e conserva a última cópia completa do arquivo.
 2. Aguarde o fim da transferência e ejete pelo Finder ou Utilitário de Disco.
@@ -134,7 +181,7 @@ Na **Visão geral**, o painel central mostra o caminho Mac → dispositivo, o pr
 
 Se pedir a ejeção antes de pausar ou enquanto a operação ainda estiver terminando, o Mirror recusa a ejeção normal e mostra como prosseguir.
 
-## 8. Desconectar e reconectar o SSD
+## 9. Desconectar e reconectar o SSD
 
 Ao reconectar, o Mirror reconhece o dispositivo. Se a sincronização estiver pausada, ela aguarda **Retomar sincronização**.
 
@@ -145,12 +192,13 @@ sistema de arquivos do dispositivo pode ser danificado. Se acontecer, o Mirror:
 - descarta a cópia interrompida ao reconectar. No dispositivo, cada arquivo fica com a versão anterior
   completa ou com a nova completa, nunca com metade.
 
-## 9. Usar o SSD em outro computador
+## 10. Usar o SSD em outro computador
 
 Você pode ejetar o SSD e usá-lo em outro Mac ou PC por quanto tempo quiser.
 
-- **Fora da pasta Mirror** o conteúdo é seu: crie, altere e apague à vontade. O Mirror nunca mexe nisso.
-- **Dentro da pasta Mirror** você pode abrir e copiar os arquivos normalmente, porque são arquivos
+- **Fora das pastas de cópia** o conteúdo é seu: crie, altere e apague à vontade. O Mirror nunca mexe
+  nisso.
+- **Dentro das pastas de cópia** você pode abrir e copiar os arquivos normalmente, porque são arquivos
   comuns. **Evite alterar, criar ou apagar coisas ali.** Ao voltar ao Mac, o Mac prevalece:
   - um arquivo alterado no SSD volta à versão do Mac;
   - um arquivo criado lá dentro é removido;
@@ -160,10 +208,10 @@ Você pode ejetar o SSD e usá-lo em outro Mac ou PC por quanto tempo quiser.
   Nada do SSD é copiado de volta para o Mac.
 - Se a pasta **Mirror** inteira for apagada ou renomeada no outro computador, o Mirror pede confirmação
   antes de recriá-la e não apaga nada.
-- Se o SSD for **formatado**, ele passa a ser outro dispositivo. Escolha-o de novo em **Ajustes ›
-  Trocar dispositivo…**; a primeira cópia é feita outra vez.
+- Se o SSD for **formatado**, ele passa a ser outro dispositivo. Escolha-o de novo em **Dispositivo ›
+  Trocar dispositivo**; a primeira cópia é feita outra vez.
 
-## 10. Repouso, desligamento e reinício do Mac
+## 11. Repouso, desligamento e reinício do Mac
 
 - **Repouso:** a cópia em andamento é interrompida com segurança. Ao acordar, o Mirror confere o
   dispositivo e retoma sozinho, sem precisar ser reaberto.
@@ -171,7 +219,7 @@ Você pode ejetar o SSD e usá-lo em outro Mac ou PC por quanto tempo quiser.
   cópia interrompida é descartada e a versão anterior permanece. Na próxima abertura, ou no início da
   sessão se essa opção estiver ativa, ele confere tudo e continua.
 
-## 11. Depois de uma interrupção inesperada
+## 12. Depois de uma interrupção inesperada
 
 Queda de energia, Mac travado ou Mirror forçado a encerrar não dão aviso. Por isso o Mirror não depende
 de nenhum aviso:
@@ -185,7 +233,7 @@ próprio sistema de arquivos do dispositivo, principalmente em exFAT ou FAT. Nen
 impedir isso por completo. Se o macOS disser que o disco precisa de reparo, use **Utilitário de Disco ›
 Primeiros Socorros**. Depois, o Mirror recopia o que estiver diferente.
 
-## 12. Consultar o histórico e os detalhes
+## 13. Consultar o histórico e os detalhes
 
 - **Histórico** (o que foi copiado, atualizado, apagado, ejetado, reconectado): **Atividade**, com
   filtros por período, pasta, operação e resultado. Para exportar: **Exportar › Exportar histórico
@@ -193,7 +241,7 @@ Primeiros Socorros**. Depois, o Mirror recopia o que estiver diferente.
 - **Log técnico** (detalhes internos para diagnóstico): **Atividade › Exportar › Exportar log
   técnico…** Ao relatar um problema, envie esse arquivo e o horário aproximado.
 
-## 13. Atualizar o aplicativo
+## 14. Atualizar o aplicativo
 
 1. Ícone da barra de menus › **Encerrar o Mirror**.
 2. Abra o novo `.dmg` e arraste o **Mirror** para **Aplicativos** › **Substituir**.
@@ -213,7 +261,7 @@ removíveis; basta permitir. Isso acontece porque o Mirror é assinado neste Mac
 Apple, e cada compilação tem uma assinatura diferente. Para evitar, veja
 [development/BUILD.md](development/BUILD.md) › "Assinatura estável".
 
-## 14. Desinstalar
+## 15. Desinstalar
 
 1. **Ajustes** › desative **Abrir o Mirror ao iniciar a sessão**, se estiver ativo.
 2. Ícone › **Encerrar o Mirror**.
@@ -221,58 +269,9 @@ Apple, e cada compilação tem uma assinatura diferente. Para evitar, veja
 4. Opcional, para apagar configuração e histórico: no Finder, **Ir › Ir para a Pasta…** e apague
    `~/Library/Application Support/Mirror` e `~/Library/Preferences/local.mirror.Mirror.plist`.
 
-**Os arquivos espelhados continuam no dispositivo**, na pasta `Mirror`, como arquivos e pastas comuns.
-Eles abrem pelo Finder em qualquer computador, sem o aplicativo. Apague essa pasta só se quiser.
+**Os arquivos espelhados continuam no dispositivo**, nas pastas onde ficam as cópias, como arquivos e
+pastas comuns. Eles abrem pelo Finder em qualquer computador, sem o aplicativo. Apague-os só se quiser.
+A pasta `Mirror` (com a subpasta oculta `.mirror`) também pode ser apagada depois de desinstalar.
 
 Se reinstalar o Mirror, escolher o mesmo dispositivo e adicionar de novo as mesmas pastas, ele oferece
 **Reutilizar cópia**, sem copiar tudo outra vez.
-
-
-## Interface da versão 1.4.0
-
-Identidade monocromática: preto, branco e tons de cinza, linhas finas e barras de progresso metálicas, nos
-modos claro e escuro. O tema é escolhido em **Ajustes › Tema da interface**; **Automático** segue o
-Mac. Na barra lateral ficam o logotipo pequeno, os grupos **Monitoramento** (Visão geral, Pastas, Dispositivo) e **Sistema**
-(Atividade, Ajustes) e, no rodapé, o dispositivo com o espaço livre.
-
-O estado é indicado pela forma do marcador e por cores suaves: ● verde quando concluído, ● cinza piscando
-enquanto trabalha, ○ vazado em pausa ou com o dispositivo ausente, ◆ amarelo quando algo precisa de um
-ajuste seu e ◆ vermelho para erros. A barra de progresso termina em verde quando a cópia está completa. As
-cores nunca são a única pista: o texto e a forma do marcador dizem o mesmo.
-
-Na barra lateral, o logotipo pequeno separa o topo da janela da navegação. A seleção desliza entre as
-abas, as páginas entram com uma transição curta e linhas, botões e atalhos reagem ao ponteiro. Com
-**Reduzir movimento** ativado no Mac, as animações contínuas param.
-
-- **Visão geral:** título e ação principal (pausar, retomar, sincronizar agora ou ver o dispositivo) e,
-  abaixo, o caminho **Este Mac → dispositivo**. O número grande é:
-  - na **primeira cópia**, o percentual do total estimado, com bytes copiados de bytes totais. **Tempo
-    restante** é calculado com a velocidade medida;
-  - numa **sincronização de alterações**, a quantidade de arquivos copiados nesta etapa. O motor copia
-    enquanto verifica, então o total só é conhecido no fim e não há percentual inventado: um trecho
-    desliza de ponta a ponta na barra, indicando atividade. A segunda medida passa a ser o progresso do
-    **arquivo atual**;
-  - com tudo em dia, **100%** e a quantidade de arquivos espelhados. Com o dispositivo ausente, **—**:
-    a ausência nunca aparece como cópia completa.
-
-  A velocidade é medida pela interface a partir do progresso informado pelo serviço; o motor não faz
-  nenhuma medição extra. Sem transferência em curso, as medidas passam a ser **Última sincronização** e
-  **Alterações na fila**. Decisões pendentes (exclusões em massa, destino ou origem substituídos,
-  autorização) e itens com problema aparecem como avisos com a ação ao lado. Abaixo ficam os resumos de
-  pastas e do dispositivo, com atalhos.
-- **Pastas:** uma linha por pasta, com o progresso da primeira cópia e o estado. Clique na pasta para abrir
-  um resumo curto logo abaixo dela (clique de novo para fechar): origem, destino, última sincronização,
-  itens ignorados, pendências (recolhidas) e as ações principais. O menu **Mais** reúne Finder, arquivos
-  da origem, itens ignorados, atividade e remoção.
-- **Dispositivo:** só o dispositivo escolhido: nome, conexão, espaço disponível e a barra Mirror / Outros /
-  Livre; **Configuração** (pasta padrão, reconhecimento) e **Detalhes técnicos** recolhidos (formato,
-  identificador, localização, área de controle). **Trocar dispositivo** fica no topo; **Remover seleção…**
-  no menu **⋯**. As pastas ficam só na aba **Pastas**.
-- **Atividade:** registros por dia, busca e filtros. Selecione um registro e use **Ver detalhes…** (ou dê
-  dois cliques) para consultar caminhos e informações técnicas. **Exportar** fica no topo da página.
-- **Ajustes:** cartões para geral (início com a sessão, notificações, tema), segurança das cópias,
-  integridade, ajustes avançados e sobre.
-
-A barra de armazenamento usa estimativas já fornecidas pelas sincronizações. Ao desconectar o dispositivo, ela deixa de exibir valores como se fossem atuais. Nenhuma varredura extra é feita para alimentar a interface.
-
-Na aba **Pastas**, abra a pasta e use **Mais › Ver arquivos da origem…** para conferir os nomes e caminhos relativos no Mac. Use **Atualizar lista** após mudanças ou **Abrir origem no Finder** para ver todo o conteúdo. A prévia considera os itens ignorados e é limitada a até 250 entradas. O indicador de sincronização fica acima da lista.

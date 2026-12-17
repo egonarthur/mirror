@@ -1,20 +1,21 @@
-# Roteiro de homologação física (M1–M18)
+# Roteiro de homologação física (M1–M19)
 
 Testes que só podem ser feitos com hardware real e uso prolongado. **Nenhum deles foi executado pelo
 desenvolvimento** — os resultados abaixo devem ser preenchidos por quem executar.
 
-Tempo estimado: ~2 h 30 min para M1–M8 e M10–M18; M9 dura 7 dias com uso normal.
+Tempo estimado: ~3 h para M1–M8 e M10–M19; M9 dura 7 dias com uso normal. Os testes automáticos
+estão em [TESTING.md](TESTING.md); este roteiro cobre o que só o hardware e o uso real mostram.
 
 ---
 
 ## Antes de começar (uma única vez)
 
 1. **Dispositivo de teste.** Use um pen-drive, SSD ou HD **sem dados importantes**. O Mirror só grava
-   dentro da pasta `Mirror` que ele cria, mas alguns testes arrancam o cabo, o que pode danificar o
+   nas pastas que você autorizar e na pasta `Mirror` que ele cria, mas alguns testes arrancam o cabo, o que pode danificar o
    sistema de arquivos do dispositivo. **Não use seu disco pessoal nem qualquer disco com dados seus.**
    Neste roteiro ele é chamado de `TESTE` — troque pelo nome real.
-2. **Instale o app você mesmo** (nada é instalado automaticamente): abra `dist/Mirror-1.0.4.dmg` e
-   arraste o Mirror para Aplicativos. Ele contém o mesmo app que foi testado. Passo a passo e
+2. **Instale o app você mesmo** (nada é instalado automaticamente): abra o DMG da versão em teste
+   (`dist/Mirror-<versão>.dmg`) e arraste o Mirror para Aplicativos. Anote a versão no registro. Passo a passo e
    permissões: [../GUIA.md](../GUIA.md).
 3. **Pasta de teste** com arquivos descartáveis. Cole no Terminal (cria ~1,1 GB em `~/MirrorTeste`):
    ```
@@ -23,14 +24,15 @@ Tempo estimado: ~2 h 30 min para M1–M8 e M10–M18; M9 dura 7 dias com uso nor
    for i in $(seq 1 50); do echo "documento $i" > ~/MirrorTeste/docs/doc-$i.txt; done
    head -c 1000000000 /dev/urandom > ~/MirrorTeste/grande.bin
    ```
-4. No Mirror: escolha `TESTE` como dispositivo e adicione **somente** `~/MirrorTeste`.
-   Aguarde **Tudo sincronizado**.
+4. No Mirror: escolha `TESTE` como dispositivo, escolha **somente** `~/MirrorTeste` como origem e
+   mantenha a opção **Nova pasta no dispositivo (recomendado)** com o nome `MirrorTeste`. Confirme
+   **Iniciar espelhamento** e aguarde **Tudo sincronizado**. A cópia fica em `/Volumes/TESTE/MirrorTeste`.
 
 ### A conferência usada em todos os testes
 
 Compara byte a byte a pasta de teste com a cópia (somente leitura, não altera nada):
 ```
-diff -rq ~/MirrorTeste "/Volumes/TESTE/Mirror/MirrorTeste" && echo "IGUAL"
+diff -rq ~/MirrorTeste "/Volumes/TESTE/MirrorTeste" && echo "IGUAL"
 ```
 - Aprovado: a única linha impressa é `IGUAL`.
 - Reprovado: aparece qualquer linha `Files … differ`, `Only in …` ou erro.
@@ -127,13 +129,14 @@ Use um dispositivo pequeno **ou** uma imagem de 200 MB (não precisa de hardware
 ```
 hdiutil create -size 200m -fs APFS -volname TESTECHEIO ~/Desktop/testecheio.dmg && open ~/Desktop/testecheio.dmg
 ```
-1. Ajustes › **Trocar dispositivo…** › escolha `TESTECHEIO`. A pasta de teste (1,1 GB) não cabe.
+1. **Dispositivo › Trocar dispositivo** › escolha `TESTECHEIO`. Em **Pastas**, **Autorizar…** a pasta de
+   teste com a opção recomendada. Ela (1,1 GB) não cabe.
 
 **Esperado:** o Mirror copia o que couber e mostra **"O dispositivo está sem espaço disponível."**,
 sem repetir em laço (CPU baixa no Monitor de Atividade). Apague arquivos de `~/MirrorTeste/fotos` até
 caber: em até 5 min ele retoma sozinho e chega a **Tudo sincronizado**.
 
-Ao terminar: Ajustes › **Trocar dispositivo…** › volte para `TESTE`; ejete e apague `testecheio.dmg`.
+Ao terminar: **Dispositivo › Trocar dispositivo** › volte para `TESTE`; ejete e apague `testecheio.dmg`.
 
 ## M7 — Arquivos do iCloud não baixados
 
@@ -165,7 +168,7 @@ dispositivo). No dia 1 e no dia 7, anote:
   (referência medida em repouso: ~41 MB).
 - CPU do Mirror sem cópias em andamento — esperado: ~0 %.
 - `du -sh ~/Library/Application\ Support/Mirror` — esperado: crescimento pequeno e limitado.
-- Ajustes › **Verificar agora** — esperado: "… nenhuma divergência." (ou divergências **substituídas**).
+- Ajustes › **Conferir agora** — esperado: "… nenhuma divergência." (ou divergências **substituídas**).
 - Conferência: `IGUAL`.
 
 **Falha se:** memória crescendo dia a dia; CPU alta parada; o app aparentar normalidade mas a
@@ -230,10 +233,10 @@ Requer outro Mac ou PC. **Use o dispositivo de teste, não o seu disco pessoal.*
 2. Enquanto ele estiver fora, altere a origem no Mac: edite `~/MirrorTeste/docs/doc-1.txt` e apague
    `~/MirrorTeste/docs/doc-2.txt`.
 3. No outro computador:
-   - crie na **raiz** do dispositivo um arquivo `pessoal.txt` (fora da pasta `Mirror`);
-   - abra e copie alguns arquivos de `Mirror/MirrorTeste` para o outro computador;
-   - edite `Mirror/MirrorTeste/docs/doc-3.txt`;
-   - crie `Mirror/MirrorTeste/docs/extra.txt`.
+   - crie na **raiz** do dispositivo um arquivo `pessoal.txt` (fora da pasta de cópia);
+   - abra e copie alguns arquivos de `MirrorTeste` para o outro computador;
+   - edite `MirrorTeste/docs/doc-3.txt`;
+   - crie `MirrorTeste/docs/extra.txt`.
 4. Ejete no outro computador e reconecte ao Mac. Aguarde.
 
 **Esperado:**
@@ -243,11 +246,13 @@ Requer outro Mac ou PC. **Use o dispositivo de teste, não o seu disco pessoal.*
 - `pessoal.txt` continua na raiz do dispositivo, intocado;
 - nada mudou no Mac por causa das alterações feitas no outro computador.
 
-**Variante:** no outro computador, renomeie a pasta `Mirror` para `Mirror-antigo` e reconecte.
-- Esperado: o Mirror **pede confirmação** antes de recriar a pasta e não apaga nem altera `Mirror-antigo`.
+**Variante:** no outro computador, renomeie a pasta `Mirror` (a área de controle) para `Mirror-antigo` e
+reconecte.
+- Esperado: o Mirror **pede confirmação** antes de recriar a pasta e não apaga nem altera `Mirror-antigo`
+  nem `MirrorTeste`.
 
 **Falha se:**
-- algo fora da pasta `Mirror` for alterado;
+- algo fora da pasta de cópia e da pasta `Mirror` for alterado;
 - alguma mudança voltar para o Mac;
 - a pasta for recriada sem confirmação.
 
@@ -277,97 +282,82 @@ O macOS **pode** pedir de novo as permissões de pastas (assinatura *ad hoc*). R
 - o DMG mostrar algo além de Mirror e Aplicativos;
 - o app não abrir.
 
-## M15 — Destinos personalizados (1.0.5)
+## M15 — Locais da cópia (1.0.5, 1.2.0)
 
-**Use o dispositivo de teste, não o seu disco pessoal.**
-1. Antes de usar o Mirror, crie no dispositivo:
-   - `Pessoal/foto.txt` e `leia-me.txt` (arquivos seus);
-   - a pasta vazia `Backup`.
-2. Crie no Mac `~/MirrorTeste2` e `~/MirrorTeste3`, com alguns arquivos.
-3. **Adicionar pastas…** › `~/MirrorTeste2` › **Na raiz do dispositivo**. Confira o caminho exibido
-   (`/Volumes/TESTE/MirrorTeste2`) antes de clicar em **Espelhar**.
-4. **Adicionar pastas…** › `~/MirrorTeste3` › **Escolher outra pasta…** › `Backup`.
-5. Tente adicionar uma terceira pasta com **Escolher outra pasta…** › `Pessoal` › **Espelhar
-   diretamente nesta pasta**.
+**Use o dispositivo de teste, não o seu disco pessoal.** Confira cada caminho exibido em **Resultado**
+antes de confirmar.
+1. Antes, crie no dispositivo pelo Finder: `Pessoal/foto.txt`, `leia-me.txt` e a pasta vazia `Backup`.
+2. Crie no Mac `~/MirrorTeste2`, `~/MirrorTeste3` e `~/MirrorTeste4`, com alguns arquivos.
+3. **Pastas › Adicionar pasta** › `~/MirrorTeste2` › **Outros locais › Dentro da pasta Mirror** ›
+   **Iniciar espelhamento**.
+4. **Adicionar pasta** › `~/MirrorTeste3` › **Escolher pasta existente…** › `Backup` › **Iniciar
+   espelhamento**.
+5. **Adicionar pasta** › `~/MirrorTeste4` › **Raiz do dispositivo, sem criar pasta**.
+6. **Raiz direta** (requer `TESTE2`, sem nenhuma pasta autorizada nele): crie em `TESTE2` um arquivo seu
+   `leia-me.txt` e, no Mac, `~/MirrorTeste4/leia-me.txt` com outro conteúdo. **Dispositivo › Trocar
+   dispositivo** › `TESTE2` › em **Pastas**, **Autorizar…** `MirrorTeste4` com **Raiz do dispositivo, sem
+   criar pasta**. Ao terminar, volte para `TESTE`.
 
 **Esperado:**
-- os caminhos finais aparecem antes de qualquer cópia;
-- as cópias ficam em `/Volumes/TESTE/MirrorTeste2` e `/Volumes/TESTE/Backup/MirrorTeste3`;
-- no passo 5, o Mirror avisa que `Pessoal` já tem arquivos, sugere uma subpasta e não faz nada sem a
-  sua confirmação;
-- `Pessoal/foto.txt` e `leia-me.txt` continuam intactos;
-- a aba Dispositivo mostra a barra de espaço: Mirror, outros e livre, com valores estimados.
+- cópias em `/Volumes/TESTE/Mirror/MirrorTeste2` e `/Volumes/TESTE/Backup/MirrorTeste3`;
+- no passo 5, a recusa "O espelhamento diretamente na raiz aceita uma origem por dispositivo…";
+- no passo 6, os arquivos de `MirrorTeste4` ficam soltos na raiz de `TESTE2`; o `leia-me.txt` de
+  `TESTE2` continua o seu (o item do Mac fica **pendente** por conflito de nome);
+- `Pessoal/foto.txt` intacto;
+- a aba **Dispositivo** mostra a barra Mirror / outros / livre, com valores estimados (≈).
 
-**Falha se:**
-- algo fora das pastas escolhidas for alterado;
-- a raiz inteira for tratada como espelho;
-- uma pasta com arquivos for usada sem confirmação.
+**Falha se:** algo fora das pastas e itens autorizados for alterado; um arquivo seu na raiz for
+substituído ou apagado; o caminho exibido diferir do real.
 
 ## M16 — Mudar o destino e remover (1.0.5)
 
-1. Menu de `MirrorTeste2` › **Alterar destino…** › **Dentro da pasta Mirror**. Confira os caminhos atual
-   e novo. Confirme.
-2. Aguarde **Tudo sincronizado**.
-3. Apague um arquivo em `~/MirrorTeste2`.
-4. Remova `MirrorTeste3` do monitoramento.
-5. Ejete o dispositivo, reconecte-o e reinicie o Mirror.
+1. Abra `MirrorTeste2` em **Pastas** › **Alterar destino** › **Nova pasta no dispositivo**. Confira os
+   caminhos **Atual** e **Novo** e o espaço. Confirme (deixe **Reaproveitar a cópia atual** marcado se o
+   dispositivo for APFS).
+2. Aguarde **Tudo sincronizado**. Apague um arquivo em `~/MirrorTeste2`.
+3. **Mais › Remover do monitoramento…** em `MirrorTeste3`.
+4. Ejete o dispositivo (pausando antes), reconecte, retome e reinicie o Mirror.
 
 **Esperado:**
-- a nova cópia fica em `Mirror/MirrorTeste2`;
-- a cópia antiga em `/Volumes/TESTE/MirrorTeste2` continua completa, inclusive o arquivo apagado no
-  passo 3 (deixou de ser atualizada);
+- a nova cópia fica em `/Volumes/TESTE/MirrorTeste2`;
+- a cópia antiga em `Mirror/MirrorTeste2` continua completa, inclusive o arquivo apagado no passo 2;
 - `Backup/MirrorTeste3` continua no dispositivo;
 - depois de reconectar e reiniciar, os destinos continuam os mesmos.
 
-**Falha se:**
-- a cópia antiga for alterada, movida ou apagada;
-- um destino for esquecido após reconexão ou reinício.
+**Falha se:** a cópia antiga for alterada, movida ou apagada; um destino for esquecido.
 
-## M17 — Fluxos visuais de destino (1.0.6)
+## M17 — Pasta com arquivos, conflito e cancelamento (1.0.6)
 
-**Use o dispositivo de teste, não o seu disco pessoal.** Execute com o app instalado pelo DMG. Os passos não foram
-executados pelo desenvolvimento: as telas foram conferidas só por renderização com dados fixos.
-
-1. **Adicionar pasta, pasta Mirror:** Pastas › **+** › escolha `~/MirrorTeste4` › escolha **Mais opções ›
-   Dentro da pasta Mirror**. Confira o **Resultado** (`/Volumes/TESTE/Mirror/MirrorTeste4`), o tamanho
-   estimado e o espaço livre. **Cancelar**.
+1. **Cancelar:** **Adicionar pasta** › `~/MirrorTeste5` › troque entre as opções de local, confira o
+   **Resultado** de cada uma e clique em **Cancelar**.
    - Esperado: nada é criado no dispositivo.
-2. **Raiz:** repita e escolha **Na raiz de TESTE**.
-   - Esperado: o caminho muda para `/Volumes/TESTE/MirrorTeste4`. **Cancelar**.
-3. **Pasta personalizada e criação de pasta:** repita › **Escolher outra pasta…** › **Nova pasta**
-   (`Destinos`) › **Escolher**.
-   - Esperado: o caminho fica `/Volumes/TESTE/Destinos/MirrorTeste4`.
-   - Clique em **Espelhar** e confira que a cópia aparece ali.
-4. **Pasta ocupada:** crie `TESTE/Ocupada/meu.txt` pelo Finder. Adicione `~/MirrorTeste5` › **Escolher
-   outra pasta…** › `Ocupada` › marque **Espelhar diretamente nesta pasta**.
-   - Esperado: o aviso com a quantidade de itens e o botão **Usar uma subpasta exclusiva (recomendado)**.
-   - **Gerenciar esta pasta** fica desativado até você marcar a autorização.
-   - Clique em **Usar uma subpasta exclusiva**: o destino vira `Ocupada/MirrorTeste5`.
-5. **Conflito:** adicione `~/MirrorTeste6` › **Escolher outra pasta…** › `Destinos/MirrorTeste4` ›
-   **Espelhar diretamente nesta pasta**.
-   - Esperado: a mensagem "Esse destino já é usado por MirrorTeste4." e **Espelhar** desativado.
-6. **Alterar destino:** menu (⋯) de `MirrorTeste4` › **Alterar destino…** › **Dentro da pasta Mirror**.
-   - Esperado: os caminhos **Atual** e **Novo** e o espaço.
-   - Confirme. A cópia antiga em `Destinos/MirrorTeste4` permanece.
-7. **Finder:** menu (⋯) › **Abrir pasta original no Finder** e **Abrir pasta espelhada no Finder**.
-   - Esperado: abrem a pasta do Mac e a pasta no dispositivo (o novo destino).
-8. **Espaço:** durante a primeira cópia de uma pasta grande, a aba Dispositivo mostra a parte do
-   **Mirror** crescendo, além de **Falta copiar** e **livre ao concluir**. A Visão geral mostra o
-   percentual da primeira cópia, a velocidade e o tempo restante.
+2. **Pasta ocupada:** **Adicionar pasta** › `~/MirrorTeste5` › **Escolher pasta existente…** ›
+   `Pessoal` › marque **Espelhar diretamente nesta pasta (sem criar uma subpasta)**.
+   - Esperado: o aviso com a quantidade de itens e **Usar uma subpasta exclusiva (recomendado)**.
+     **Gerenciar esta pasta** fica desativado até você marcar a autorização.
+   - Clique em **Usar uma subpasta exclusiva**: o destino vira `Pessoal/MirrorTeste5`. Confirme.
+3. **Conflito:** **Adicionar pasta** › `~/MirrorTeste6` › **Escolher pasta existente…** ›
+   `MirrorTeste` (a cópia principal) › **Espelhar diretamente nesta pasta**.
+   - Esperado: a recusa ("Essa pasta fica dentro da pasta espelhada de MirrorTeste." antes de marcar;
+     "Esse destino já é usado por MirrorTeste." depois) e a confirmação desativada.
+4. **Finder:** em `MirrorTeste5`, **Mais › Abrir pasta original no Finder** e **Abrir pasta espelhada no
+   Finder** abrem a pasta do Mac e a do dispositivo.
+5. **Espaço:** durante a primeira cópia de uma pasta grande, a aba **Dispositivo** mostra a parte do
+   Mirror crescendo e a **Visão geral** mostra percentual, velocidade e tempo restante.
 
-**Falha se:** algo for criado ao cancelar, uma pasta com arquivos for usada sem a marcação de
-autorização, ou um caminho exibido diferir do real.
+**Falha se:** algo for criado ao cancelar; uma pasta com arquivos for usada sem a autorização marcada;
+`Pessoal/foto.txt` mudar.
 
 ## M18 — Trocar de dispositivo (1.0.6)
 
 Requer dois dispositivos de teste (`TESTE` e `TESTE2`) e **nenhum** deles pode ser o seu disco pessoal.
 1. Com `TESTE` em uso e **Tudo sincronizado**, conecte `TESTE2` e um pen-drive qualquer.
    - Esperado: nada muda neles.
-2. **Ajustes › Trocar dispositivo…** › `TESTE2`.
+2. **Dispositivo › Trocar dispositivo** › `TESTE2`.
    - Esperado: todas as pastas ficam **Aguardando autorização** e nada é copiado para `TESTE2`.
-3. **Autorizar…** em uma pasta, com destino **Na raiz**.
+3. **Autorizar…** em uma pasta, com a opção recomendada.
    - Esperado: só ela é copiada; as demais continuam aguardando.
-4. **Trocar dispositivo…** › `TESTE` de novo.
+4. **Trocar dispositivo** › `TESTE` de novo.
    - Esperado: as pastas voltam aos destinos anteriores, sem nova autorização, e chegam a **Tudo
      sincronizado** sem recopiar tudo.
 
@@ -396,6 +386,8 @@ sem ter sido apagado no Mac, ou a pasta ficar em alteração contínua com o Mac
 
 ## Registro de resultados
 
+Versão testada: ______
+
 | Teste | Data | Aprovado? | Observações |
 |---|---|---|---|
 | M1 | | | |
@@ -417,6 +409,7 @@ sem ter sido apagado no Mac, ou a pasta ficar em alteração contínua com o Mac
 | M16 | | | |
 | M17 | | | |
 | M18 | | | |
+| M19 | | | |
 
-Ao terminar: remova `~/MirrorTeste` e a pasta do iCloud usada, se quiser; no dispositivo de teste, a
-pasta `Mirror` pode ser apagada pelo Finder.
+Ao terminar: remova `~/MirrorTeste*` e a pasta do iCloud usada, se quiser; no dispositivo de teste, as
+pastas de cópia e a pasta `Mirror` podem ser apagadas pelo Finder.

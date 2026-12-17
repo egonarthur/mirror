@@ -50,9 +50,22 @@ ou quando o item deixa de existir na origem. Notificação só quando um item en
 - O estado em memória (escopos sujos) é descartável: a reconciliação completa na inicialização o
   reconstrói a partir do disco.
 
+## Pasta em alteração contínua (1.5.0, D28)
+
+`ChurnMonitor` conta os eventos do FSEvents por pasta em fatias de 1 min. Com eventos em ≥ 6 dos últimos
+10 min e ≥ 300 eventos na janela, a pasta entra em **alteração contínua**:
+
+- sincronizações por evento, novas tentativas, passadas completas e verificações dela esperam 2 min sem
+  eventos (o estado termina e tudo roda) ou, no máximo, 1 h desde a última sincronização;
+- **Sincronizar** do usuário passa na frente uma vez; a primeira cópia de uma pasta nunca espera;
+- nada é descartado: os escopos ficam na fila e adiar nunca vira exclusão;
+- o monitor de saúde e a declaração de atividade (App Nap) ignoram o trabalho segurado, e o agendador
+  acorda na hora certa;
+- o histórico registra o início e o fim; o log técnico usa a categoria `churn`.
+
 ## Desconexão do destino
 
-**Ejeção normal (1.2.2).** O Disk Arbitration consulta o Mirror antes de desmontar o destino pronto. Na fila de controle, o serviço exige pausa global e ausência de operações em curso, inclusive operações que ainda não retornaram após um timeout. Se algum requisito não for atendido, o macOS recebe a recusa e o Mirror mostra como prosseguir. Após aprovar, o serviço libera o destino e registra **Dispositivo ejetado**. Se a desmontagem não ocorrer, o destino é revalidado após 15 s. A pausa global permanece após reconectar.
+**Ejeção normal (1.2.2, D20).** O Disk Arbitration consulta o Mirror antes de desmontar o destino pronto. Na fila de controle, o serviço exige pausa global e ausência de operações em curso, inclusive operações que ainda não retornaram após um timeout. Se algum requisito não for atendido, o macOS recebe a recusa e o Mirror mostra como prosseguir. Após aprovar, o serviço libera o destino e registra **Dispositivo ejetado**. Se a desmontagem não ocorrer, o destino é revalidado após 15 s. A pausa global permanece após reconectar.
 
 **Remoção física ou desmontagem forçada** → a operação em andamento falha. O temporário fica em
 `.mirror/tmp` e é apagado no início da próxima reconciliação completa. Nada é instalado sem confirmação

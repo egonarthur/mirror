@@ -52,7 +52,7 @@ o script o reaplica em seguida. O DMG final é conferido: sem o layout gravado o
 ele é recusado.
 
 ## Instalar e atualizar
-Sem Terminal: abrir o DMG e arrastar o Mirror para Aplicativos (GUIA §1 e §13). Configuração,
+Sem Terminal: abrir o DMG e arrastar o Mirror para Aplicativos (GUIA §1 e §14). Configuração,
 histórico e pendências ficam em `~/Library/Application Support/Mirror/`; preferências em
 `~/Library/Preferences/local.mirror.Mirror.plist`; a identidade do dispositivo no próprio dispositivo
 (`Mirror/.mirror/volume.json`). Substituir o bundle não toca nenhum deles. Ao reabrir, o app faz uma
@@ -95,13 +95,9 @@ enquanto o mesmo certificado for usado.
 > atualizações não foram testadas, porque nenhum certificado foi criado no chaveiro do usuário.
 
 ## Desinstalar
-1. Ajustes › desative a abertura no login; encerre pelo menu ("Encerrar o Mirror").
-2. Apague `/Applications/Mirror.app`.
-3. (Opcional) apague `~/Library/Application Support/Mirror/` e `~/Library/Preferences/local.mirror.Mirror.plist`.
-4. (Opcional) remova as permissões concedidas: `tccutil reset All local.mirror.Mirror`.
-
-Os arquivos no dispositivo continuam em `<dispositivo>/Mirror/` como pastas comuns. A subpasta oculta
-`.mirror` (marcador e temporários) pode ser apagada.
+Passo a passo para o usuário: [GUIA §15](../GUIA.md#15-desinstalar). Para desenvolvimento, além disso:
+`tccutil reset All local.mirror.Mirror` remove as permissões concedidas. As cópias no dispositivo
+continuam como pastas comuns; `Mirror/.mirror` (marcador e temporários) pode ser apagada.
 
 ## Executar sem empacotar
 `swift run Mirror` funciona para desenvolvimento, mas sem bundle as notificações e a abertura no

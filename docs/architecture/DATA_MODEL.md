@@ -1,5 +1,8 @@
 # Modelo de dados
 
+Tudo o que o Mirror guarda, onde e em que formato. Estado da versão 1.5.0. Campos marcados com uma
+versão são opcionais e ausentes em arquivos gravados antes dela.
+
 ## Configuração — `~/Library/Application Support/Mirror/config.json`
 
 Gravação atômica (arquivo temporário + `rename`). Versionado (`version`).
@@ -22,9 +25,10 @@ Gravação atômica (arquivo temporário + `rename`). Versionado (`version`).
     "isPaused": false, "addedAt": "2026-12-09T…",
     "destinationPath": "Backup Mac/Documents", // 1.0.5, opcional: relativo à raiz do volume
     "destinationStamp": "1234:1765…",          // 1.0.5, opcional: inode:criação(ns) da pasta de destino
-    "awaitingAuthorization": true              // 1.0.6, opcional: ainda não autorizada no dispositivo atual
+    "awaitingAuthorization": true,             // 1.0.6, opcional: ainda não autorizada no dispositivo atual
+    "mirrorsVolumeRoot": true                  // 1.2.0, opcional: modo raiz direta (SECURITY §4)
   }],
-  "massDeletion": { "enabled": true, "maxFiles": 1000, "maxFraction": 0.5 },
+  "massDeletion": { "enabled": true, "maxFiles": 1000, "maxFraction": 0.5, "minimumMirrorSize": 20 },
   "foldersUnderReview": ["UUID"]         // 1.0.2, opcional — ver abaixo
 }
 ```
@@ -42,21 +46,25 @@ sem destino configurado não há sincronização).
 { "app": "Mirror", "formatVersion": 1, "token": "6F1C…", "createdAt": "…",
   "folders": [{ "id": "UUID", "destinationName": "Documents", "sourcePath": "/Users/u/Documents" }] }
 ```
-Permite reconhecer o espelho após reinstalação (oferece reutilizar, com consentimento). Desde a 1.0.5
-cada entrada pode ter `destinationPath` e `destinationStamp` (mesmos significados da configuração), para
-que um dispositivo usado de novo depois de outro reconheça os destinos escolhidos.
+Permite reconhecer o espelho após reinstalação (oferece reutilizar, com consentimento). Lista só as
+associações autorizadas neste dispositivo (1.0.6). Cada entrada pode ter `destinationPath`,
+`destinationStamp` (1.0.5) e `mirrorsVolumeRoot` (1.2.0), com os mesmos significados da configuração, para
+que um dispositivo usado de novo depois de outro reconheça os destinos escolhidos. Gravado de forma
+atômica (`volume.json.partial` + `F_FULLFSYNC` + `rename`).
+
+### Registro do modo raiz direta — `<volume>/<rootName>/.mirror/root-<id>.json` (1.2.0)
+
+Cabeçalho `{ "version": 1, "folderID", "token", "sourcePath" }` e, em `root-<id>.json.items/`, um arquivo
+por item de primeiro nível criado pelo Mirror: `{ "name", "current", "pending" }`, em que `current` é a
+identidade instalada (inode + criação + tipo) e `pending` a identidade de uma instalação ainda não
+confirmada. Qualquer divergência (outra associação, outro token, item inválido) bloqueia o trabalho; o
+registro nunca amplia a autorização (SECURITY §4).
 
 ### Compatibilidade com a 1.0.4
 Sem `destinationPath`, a pasta fica em `<rootName>/<destinationName>`, exatamente como antes. Uma pasta
 criada um nível dentro de `Mirror` continua gravada nesse formato antigo. Nenhum arquivo é movido,
 renomeado ou recopiado na atualização. Na primeira passada, a identidade da pasta existente é apenas
 registrada.
-
-### Tabela `meta`, chaves de espaço (1.0.5)
-`storage.copied.<id>` (1.0.6): bytes já gravados por uma cópia ainda não concluída uma vez; zerado
-quando a estimativa abaixo passa a existir. `storage.allocated.<id>`: espaço estimado da cópia (tamanhos arredondados à unidade de alocação do
-dispositivo), da última passada completa sem falhas. `storage.estimate.<id>`: tamanho estimado da
-origem, calculado ao adicionar. Nenhuma varredura extra.
 
 ## Preferências — UserDefaults
 
@@ -67,8 +75,10 @@ origem, calculado ao adicionar. Nenhuma varredura extra.
 | `activityRetentionDays` | 90 |
 | `appearance` | `system` |
 | `paused` | false |
+| `weeklyIntegrityAudit` | true |
+| `lastIntegrityAudit` | — (data da última verificação global, anterior à verificação por pasta) |
 
-Abertura no login: estado lido de `SMAppService.mainApp.status` (fonte da verdade é o sistema).
+Domínio `local.mirror.Mirror` (`~/Library/Preferences/local.mirror.Mirror.plist`). Abertura no login: estado lido de `SMAppService.mainApp.status` (fonte da verdade é o sistema).
 
 ## SQLite — `~/Library/Application Support/Mirror/mirror.sqlite` (WAL)
 
@@ -81,6 +91,7 @@ issues(folder_id TEXT, rel_path TEXT, kind TEXT, message TEXT, errno INTEGER, at
        first_seen REAL, last_attempt REAL, next_retry REAL, PRIMARY KEY(folder_id, rel_path))
 folder_stats(folder_id TEXT PK, last_success REAL, file_count INTEGER, total_bytes INTEGER,
              initial_done INTEGER)
+meta(key TEXT PK, value TEXT)
 ```
 
 `activity.kind`: `copied, updated, deleted, moved, renamed, dirCreated, dirDeleted, metadata,
@@ -100,15 +111,23 @@ com o banco: histórico, log técnico, contagens de pendências e o progresso da
 em `config.json` e no marcador do volume, não no banco. Consequência de encerramento abrupto: até 0,5 s de registros ainda não gravados
 podem faltar (operações feitas sem registro; nunca registro de operação não feita).
 
-### Tabela `meta` (chave → texto) — 1.0.2
+### Tabela `meta` (chave → texto)
 
 | Chave | Conteúdo |
 |---|---|
-| `audit.progress.<pasta>` | progresso da verificação de integridade em curso (último caminho concluído, contagens), gravado a cada 30 s |
-| `audit.done.<pasta>` | data da última verificação completa daquela pasta |
+| `schema` | versão do esquema (`1`) |
+| `audit.progress.<pasta>` | 1.0.2: progresso da verificação de integridade em curso (último caminho concluído, contagens), gravado a cada 30 s |
+| `audit.done.<pasta>` | 1.0.2: data da última verificação completa daquela pasta |
+| `storage.estimate.<pasta>` | 1.0.5: tamanho estimado da origem, calculado ao adicionar |
+| `storage.allocated.<pasta>` | 1.0.5: espaço estimado da cópia (tamanhos arredondados à unidade de alocação), da última passada completa sem falhas |
+| `storage.copied.<pasta>` | 1.0.6: bytes já gravados por uma primeira cópia ainda não concluída; apagado quando `storage.allocated` passa a existir |
+
+Nenhuma dessas chaves exige varredura extra.
 
 ## Estado só em memória
 
 - Pedido de verificação manual e o sinal de "ceder vez" da verificação a eventos.
+- Escopos sujos por pasta e o contador de eventos do `ChurnMonitor` (alteração contínua, D28): perdê-los
+  num reinício só provoca a reconciliação completa da abertura.
 - Contexto validado do destino inclui o token do marcador lido na validação, reconferido no dispositivo a
   cada trabalho.

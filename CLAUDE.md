@@ -5,10 +5,10 @@ Leia `docs/architecture/ARCHITECTURE.md` antes de mudar qualquer coisa no motor.
 ## Regras inegociáveis
 - 100% offline. Nenhuma rede, telemetria, servidor, conta, nuvem, dependência externa.
 - Espelho **unidirecional** Mac → dispositivo. **Nunca** escrever, mover, apagar ou alterar permissões na origem.
-- Escrever somente dentro da pasta de cada associação (escolhida pelo usuário; padrão `<volume>/Mirror/<nome>`) e da área de controle `<volume>/Mirror/.mirror`. No modo explícito de raiz direta, a autorização é limitada aos itens de primeiro nível criados e registrados pelo Mirror, incluindo as subárvores das pastas criadas. Itens preexistentes e nomes em conflito ficam preservados. Toda operação de destino passa por `DestinationGuard` com o contexto restrito da associação (`managedPath`). Nunca a raiz inteira, nunca pastas intermediárias, nunca seguir links, nunca adotar pasta com arquivos sem consentimento (ARCHITECTURE D22–D25).
+- Escrever somente dentro da pasta de cada associação (escolhida pelo usuário; a opção recomendada cria `<volume>/<nome>`, e `<volume>/Mirror/<nome>` fica em "Outros locais") e da área de controle `<volume>/Mirror/.mirror`. No modo explícito de raiz direta, a autorização é limitada aos itens de primeiro nível criados e registrados pelo Mirror, incluindo as subárvores das pastas criadas. Itens preexistentes e nomes em conflito ficam preservados. Toda operação de destino passa por `DestinationGuard` com o contexto restrito da associação (`managedPath`). Nunca a raiz inteira, nunca pastas intermediárias, nunca seguir links, nunca adotar pasta com arquivos sem consentimento (ARCHITECTURE D22–D25).
 - **A indisponibilidade de um dispositivo ou diretório jamais é interpretada como ausência legítima de seus arquivos** (ARCHITECTURE §1). Falha de leitura, pasta indisponível, permissão negada, arquivo *dataless*, destino ejetado/desconectado/sem resposta **nunca** viram exclusão.
 - Ejeção normal do destino: exigir pausa global e término da operação em curso (`UnmountApproval`). Recusar com orientação quando necessário. Remoção física e desmontagem forçada podem contornar essa aprovação.
-- Exclusões em massa passam pela barreira (`MassDeletionGuard`).
+- Exclusões em massa passam pela barreira (`MassDeletionPolicy`).
 - Identidade do destino = UUID do volume + token do marcador. Nunca nome/caminho.
 - Sem versionamento, sem snapshots, sem formatos proprietários, sem compressão.
 - Cópia: temporário em `.mirror/tmp` + `rename(2)` atômico. Uma cópia íntegra nunca é substituída por uma parcial.
@@ -29,10 +29,10 @@ Leia `docs/architecture/ARCHITECTURE.md` antes de mudar qualquer coisa no motor.
 - Não afirmar que um teste manual/de hardware foi executado se não foi.
 
 ## Código
-- Núcleo em `sources/mirror-core` (sem SwiftUI). App em `sources/mirror`. UI nunca faz E/S de arquivos.
+- Núcleo em `sources/mirror-core` (sem SwiftUI). Regras de exibição em `sources/mirror-presentation`. App em `sources/mirror`. Organização em `docs/development/DEVELOPMENT.md`; não crie subpastas com um arquivo só. UI nunca faz E/S de arquivos.
 - Estado do serviço confinado à fila `control`; E/S na fila `worker` (uma operação por vez no destino).
 - Textos de interface em português brasileiro, sem jargão técnico; detalhes técnicos vão ao log técnico.
-- Atualize `docs/` e `docs/changes/CHANGELOG.md` junto com o código.
+- Atualize `docs/` e `CHANGELOG.md` junto com o código.
 
 ## Build
 - `scripts/build-app.sh` → `build/Mirror.app` (assinatura ad-hoc). Sem Xcode.

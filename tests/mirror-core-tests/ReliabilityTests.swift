@@ -3,7 +3,7 @@ import CryptoKit
 import Testing
 @testable import MirrorCore
 
-/// Regression tests for the findings of the independent audit (docs/reports/AUDIT-2.md).
+/// Regression tests for the findings of the independent audit (docs/reports/AUDIT-2.md, removed in 1.3.5; see git history).
 @Suite("Auditoria de homologação — regressões")
 struct ReliabilityTests {
     private func sha(_ path: String) -> String { SHA256.hash(data: FileManager.default.contents(atPath: path) ?? Data()).description }

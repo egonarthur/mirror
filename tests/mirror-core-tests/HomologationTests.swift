@@ -3,7 +3,7 @@ import os
 import Testing
 @testable import MirrorCore
 
-/// Regression tests for the findings of the 1.0.2 homologation (docs/reports/AUDIT-3.md).
+/// Regression tests for the findings of the 1.0.2 homologation (docs/reports/AUDIT-3.md, removed in 1.3.5; see git history).
 @Suite("Homologação 1.0.2 — regressões")
 struct HomologationTests {
     private func mtimeNs(_ path: String) -> Int64 {

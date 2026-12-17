@@ -1,6 +1,14 @@
 # Desempenho — resultados medidos
 
-Somente números medidos de fato. Nenhum valor foi estimado ou extrapolado.
+Somente números medidos de fato; o que foi estimado está marcado como tal. As seções seguem a ordem em
+que as medições foram feitas (1.0.0 → 1.3.1). Os benchmarks completos foram refeitos pela última vez na
+1.0.3; as versões seguintes mudaram a interface e regras de agendamento, não o caminho de cópia.
+
+**Referência atual (1.0.3, imagem APFS):** 100 mil arquivos pequenos — primeira cópia ≈21 min, varredura
+sem mudanças ≈5 s, 1% alterado ≈16 s; arquivo de 3 GiB a 276 MB/s; memória do motor 10–35 MB; app em
+segundo plano ≈1% de CPU sob carga contínua com a janela fechada.
+
+**Não medido:** dispositivo USB real (só imagens de disco) e a janela visível na tela.
 
 **Ambiente:** Mac Apple Silicon, macOS 26 (Darwin 25.4), build release (`-c release`).
 Origem: diretório temporário no SSD interno. Destino: **imagem de disco APFS** (`hdiutil`) montada

@@ -2,6 +2,30 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.5.1 — 2026-12-17 (documentação e organização)
+
+Sem mudança de comportamento.
+
+- Documentação revista de ponta a ponta contra o código da 1.5.0:
+  - `SECURITY.md` reescrito: modelo de ameaças, onde o Mirror escreve, modo raiz direta (registro de
+    propriedade), aprovação de ejeção, regras de origem atualizadas (`/opt`, `/cores`, `/dev`), privacidade
+    e distribuição (hardened runtime, `strip`, SHA-256 do DMG).
+  - Corrigido o local padrão da cópia: desde a 1.2.0 a opção recomendada cria uma pasta nova no primeiro
+    nível do dispositivo, e `Mirror/<nome>` fica em **Outros locais** (README, GUIA, CLAUDE.md, arquitetura,
+    roteiro de homologação).
+  - README com a ordem real da configuração (dispositivo, origem, destino).
+  - `PRODUCT.md` incorporado à arquitetura; diagrama com os tipos que existem; decisões em ordem.
+  - `DATA_MODEL.md`: preferências `weeklyIntegrityAudit` e `lastIntegrityAudit`, `mirrorsVolumeRoot`,
+    `minimumMirrorSize`, registro `root-<id>.json` e todas as chaves da tabela `meta`.
+  - `RELIABILITY.md`: seção sobre pasta em alteração contínua.
+  - `TESTING.md` organizado por área (antes, por versão), com a conferência de resíduos.
+  - GUIA: apêndice "Interface da versão 1.4.0" virou a seção "Conhecer a janela"; menus atuais
+    (**Dispositivo › Trocar dispositivo**, **Conferir agora**).
+  - `HOMOLOGACAO.md`: M15–M18 com os botões atuais, M19 no registro, caminhos do padrão atual.
+- `CHANGELOG.md` na raiz do repositório (antes `docs/changes/`).
+- Código: pastas com um arquivo só foram reunidas: `sync-engine/` sem subpastas, `SyncFailure` em
+  `models/`, `HealthMonitor` em `service/`, telas do app em `features/`.
+
 ## 1.5.0 — 2026-12-16
 
 - Pastas em alteração contínua: quando uma pasta recebe muitas alterações seguidas por vários minutos

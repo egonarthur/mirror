@@ -19,7 +19,7 @@ Baixe o arquivo `Mirror-<versão>.dmg` na página de
 2. Abra o Mirror. Na primeira vez o macOS avisa que não pode verificar o app, porque ele não é assinado
    por um desenvolvedor registrado na Apple. Feche o aviso e libere em
    **Ajustes do Sistema › Privacidade e Segurança › Abrir Mesmo Assim**. Isso só é preciso uma vez.
-3. Siga a configuração: escolha as pastas do Mac, o disco externo e onde cada cópia fica nele.
+3. Siga a configuração: escolha o disco externo, a pasta do Mac e onde a cópia fica no disco.
 
 Para atualizar, arraste a versão nova e escolha **Substituir**. Configurações, histórico e cópias são
 mantidos.
@@ -32,10 +32,11 @@ shasum -a 256 Mirror-<versão>.dmg   # deve ser igual ao conteúdo do .sha256
 
 ## Como funciona
 
-1. **Origem:** adicione as pastas do Mac.
-2. **Dispositivo:** escolha o disco externo que vai receber as cópias.
-3. **Destino:** decida onde cada cópia fica no disco: numa pasta nova (recomendado), numa pasta
-   existente ou direto na raiz.
+1. **Dispositivo:** escolha o disco externo que vai receber as cópias. Conectar um disco não basta:
+   o Mirror só usa o que você escolher.
+2. **Origem:** escolha uma pasta do Mac (depois, adicione outras em **Pastas**).
+3. **Destino:** decida onde a cópia fica no disco: numa pasta nova (recomendado), numa pasta
+   existente, dentro da pasta `Mirror` ou direto na raiz. Nada é copiado antes da sua confirmação.
 
 A partir daí, o Mirror copia cada criação, alteração, renomeação e exclusão em poucos segundos. Ele fica
 na barra de menus, retoma sozinho depois de desconexões e do repouso e, se você quiser, abre ao iniciar a
@@ -102,23 +103,24 @@ scripts/make-dmg.sh --rebuild  # gera build/Mirror.app e dist/Mirror-<versão>.d
 
 Os testes nunca tocam dados reais: cada um usa pastas temporárias e imagens de disco próprias.
 O código fica em três partes: `sources/mirror-core` (motor de sincronização, sem interface),
-`sources/mirror-presentation` (regras de exibição) e `sources/mirror` (app SwiftUI).
-Regras do projeto: [CLAUDE.md](CLAUDE.md).
+`sources/mirror-presentation` (regras de exibição) e `sources/mirror` (app SwiftUI). Organização e
+regras de código: [DEVELOPMENT](docs/development/DEVELOPMENT.md); regras do projeto: [CLAUDE.md](CLAUDE.md).
 
 ## Documentação
 
-| Documento | Conteúdo |
-|---|---|
-| [GUIA](docs/GUIA.md) | Instalar, configurar, ejetar, atualizar e desinstalar |
-| [CHANGELOG](docs/changes/CHANGELOG.md) | O que mudou em cada versão |
-| [ARCHITECTURE](docs/architecture/ARCHITECTURE.md) | Decisões de projeto e seus motivos |
-| [SYNC_ENGINE](docs/architecture/SYNC_ENGINE.md) | Como a sincronização funciona |
-| [SECURITY](docs/architecture/SECURITY.md) | Proteções da origem e do destino |
-| [RELIABILITY](docs/architecture/RELIABILITY.md) | Falhas, novas tentativas e recuperação |
-| [DATA_MODEL](docs/architecture/DATA_MODEL.md) | Configuração, marcador do dispositivo e banco local |
-| [PRODUCT](docs/architecture/PRODUCT.md) · [REQUIREMENTS](docs/architecture/REQUIREMENTS.md) | Objetivo e requisitos |
-| [DEVELOPMENT](docs/development/DEVELOPMENT.md) · [BUILD](docs/development/BUILD.md) | Organização do código, compilação e assinatura |
-| [TESTING](docs/development/TESTING.md) · [HOMOLOGACAO](docs/development/HOMOLOGACAO.md) | Testes automáticos e roteiro de testes com hardware real |
+| Para quem | Documento | Conteúdo |
+|---|---|---|
+| Quem usa | [GUIA](docs/GUIA.md) | Instalar, configurar, ejetar, atualizar e desinstalar |
+| Todos | [CHANGELOG](CHANGELOG.md) | O que mudou em cada versão |
+| Quem quer entender | [ARCHITECTURE](docs/architecture/ARCHITECTURE.md) | O produto, a estrutura e as decisões de projeto, com os motivos |
+| | [SECURITY](docs/architecture/SECURITY.md) | Modelo de ameaças, proteção da origem e do dispositivo, identidade, privacidade |
+| | [SYNC_ENGINE](docs/architecture/SYNC_ENGINE.md) | Como a sincronização funciona |
+| | [RELIABILITY](docs/architecture/RELIABILITY.md) | Falhas, novas tentativas, desconexão e recuperação |
+| | [DATA_MODEL](docs/architecture/DATA_MODEL.md) | Configuração, marcador do dispositivo, preferências e banco local |
+| | [REQUIREMENTS](docs/architecture/REQUIREMENTS.md) | Cada requisito, onde é atendido e como é verificado |
+| Quem desenvolve | [DEVELOPMENT](docs/development/DEVELOPMENT.md) · [BUILD](docs/development/BUILD.md) | Organização do código, compilação, assinatura e DMG |
+| | [TESTING](docs/development/TESTING.md) · [HOMOLOGACAO](docs/development/HOMOLOGACAO.md) | Testes automáticos e roteiro com hardware real |
+| | [PERFORMANCE](docs/development/PERFORMANCE.md) | Medições de desempenho |
 
 ## Licença
 
