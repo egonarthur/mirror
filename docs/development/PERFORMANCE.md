@@ -2,11 +2,11 @@
 
 Somente números medidos de fato; o que foi estimado está marcado como tal. As seções seguem a ordem em
 que as medições foram feitas (1.0.0 → 1.5.1). Os benchmarks completos foram refeitos pela última vez na
-1.0.3; as versões seguintes mudaram a interface e regras de agendamento, não o caminho de cópia.
+1.5.1.
 
-**Referência atual (1.0.3, imagem APFS):** 100 mil arquivos pequenos — primeira cópia ≈21 min, varredura
-sem mudanças ≈5 s, 1% alterado ≈16 s; arquivo de 3 GiB a 276 MB/s; memória do motor 10–35 MB; app em
-segundo plano ≈1% de CPU sob carga contínua com a janela fechada.
+**Referência atual (1.5.1, imagem APFS):** 100 mil arquivos pequenos — primeira cópia ≈21 min, varredura
+sem mudanças ≈4 s, 1% alterado ≈15 s; 10 mil arquivos ≈100–120 s; arquivo de 3 GiB a 283 MB/s com memória
+constante; app em segundo plano ≈1% de CPU sob carga contínua com a janela fechada.
 
 **Não medido:** dispositivo USB real (só imagens de disco) e a janela visível na tela.
 
@@ -198,3 +198,27 @@ A medição é do serviço em teste durante uma primeira cópia, sem a interface
 Uma execução anterior, com os limites reais, mediu 8,8–11,8 MB: nela a pasta ficou segurada sem
 sincronizar dos 4,5 min até o fim, então a memória menor não é comparável.
 
+## 1.5.1 — benchmarks completos (2026-12-17)
+
+`MIRROR_BENCH=1 scripts/test.sh --disk -c release --filter Benchmarks`, mesmo ambiente das medições
+anteriores (destino em imagem APFS).
+
+| Cenário | 1.0.3 | 1.5.1 |
+|---|---:|---:|
+| 1.000 arquivos — primeira cópia | 10,65 s | 9,33 s (8,92 s ao repetir) |
+| 10.000 arquivos — primeira cópia | 126,42 s | 98,9–122,1 s em 4 repetições (ver abaixo) |
+| 100.000 arquivos — primeira cópia | 1.261,26 s (CPU 68,7 s) | 1.270,34 s (CPU 52,9 s) |
+| 100.000 — varredura sem mudanças | 4,81 s | 4,28 s |
+| 100.000 — incremental 1% | 15,59 s | 14,94 s |
+| Arquivo de 3,0 GiB | 276 MB/s | 283 MB/s (memória +2 MB durante a cópia) |
+| Estados publicados, janela visível / fechada | 1,9 / 0,5 por s (1.3.1) | 1,9 / 0,5 por s; 0,11 / 0,07 ms cada |
+
+**10 mil arquivos.** Na bateria completa a primeira cópia levou 171,30 s (58 arquivos/s, ≈17 ms por arquivo),
+fora da variação de ~10% e mais lenta que 1 mil e 100 mil arquivos com o mesmo código. Repetido sozinho
+(`MIRROR_BENCH_FILES=10000`, 3 vezes: 108,34 s, 117,79 s, 122,14 s) e na mesma ordem da bateria
+(`MIRROR_BENCH_FILES=1000,10000`: 98,94 s), não se reproduziu. Como o custo é dominado pela confirmação de
+gravação por arquivo, a hipótese é disco do Mac mais ocupado naquele momento; a causa não foi identificada.
+Valor registrado: o intervalo das repetições.
+
+**Memória.** Nestas linhas o RSS é do processo de teste inteiro, acumulado entre os casos, e não só do motor:
+não é comparável às tabelas de memória anteriores.

@@ -18,6 +18,10 @@ Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na
   120 s. Agora ele usa limites dez vezes menores (conferência a cada 2 min), verifica que a carga é
   reconhecida e que a pasta continua sincronizando enquanto segurada, e espera a calma antes da conferência
   final.
+- Benchmarks: `MIRROR_BENCH_FILES` escolhe os tamanhos do teste de muitos arquivos pequenos (por exemplo
+  `10000` ou `1000,10000`), para repetir um caso sem rodar os 25 minutos da bateria. Medições completas da
+  1.5.1 em `PERFORMANCE.md`: iguais ou melhores que as da 1.0.3; uma primeira cópia de 10 mil arquivos
+  mais lenta (171 s) não se reproduziu em 4 repetições (99–122 s).
 
 ## 1.5.1 — 2026-12-17 (documentação e organização)
 

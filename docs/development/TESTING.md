@@ -14,6 +14,7 @@ MIRROR_SIM_SEEDS=40 MIRROR_SIM_ROUNDS=150 scripts/test.sh --filter Adversarial  
 MIRROR_SIM_SEED=103 scripts/test.sh --filter Adversarial        # repetir uma semente
 MIRROR_SOAK=20 scripts/test.sh --disk --filter Soak             # uso contínuo por 20 min
 MIRROR_BENCH=1 scripts/test.sh -c release --filter Benchmarks   # desempenho (PERFORMANCE.md)
+MIRROR_BENCH=1 MIRROR_BENCH_FILES=10000 scripts/test.sh -c release --filter manySmallFiles   # só um tamanho
 MIRROR_BENCH=1 scripts/test.sh --disk --filter interfaceCost     # estados publicados com/sem janela
 ```
 

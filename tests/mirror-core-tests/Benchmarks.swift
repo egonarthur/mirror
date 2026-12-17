@@ -43,7 +43,14 @@ struct Benchmarks {
         return (s, img)
     }
 
-    @Test(arguments: [1_000, 10_000, 100_000])
+    /// File counts to measure; `MIRROR_BENCH_FILES=10000` (or `1000,10000`) runs only those.
+    static let fileCounts: [Int] = {
+        let chosen = (ProcessInfo.processInfo.environment["MIRROR_BENCH_FILES"] ?? "")
+            .split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        return chosen.isEmpty ? [1_000, 10_000, 100_000] : chosen
+    }()
+
+    @Test(arguments: Benchmarks.fileCounts)
     func manySmallFiles(count: Int) throws {
         let (s, img) = try imageSandbox(sizeMB: max(400, count / 100 * 2))
         defer { img.detach() }
