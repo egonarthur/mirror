@@ -22,7 +22,7 @@ struct OverviewView: View {
                     }
                     if snap.startupWarning != nil || snap.device?.problem == .markerMissing
                         || snap.folders.contains(where: { $0.heldDeletion != nil || $0.sourceReplaced || $0.destinationReplaced || $0.status == .awaitingAuthorization })
-                        || (snap.overall != .changing && snap.folders.contains { $0.status == .changing && !$0.isPaused }) {
+                        || !Presentation.changingOutsideHero(snap).isEmpty {
                         DecisionsSection().padding(.top, 15)
                     }
                     if !snap.issues.isEmpty {
@@ -402,9 +402,8 @@ private struct DecisionsSection: View {
                     }
                 }
             }
-            // The hero already says it when nothing else is happening; otherwise the held folder gets its own notice.
-            let changing = snap.folders.filter { $0.status == .changing && !$0.isPaused }
-            if !changing.isEmpty, snap.overall != .changing {
+            let changing = Presentation.changingOutsideHero(snap)
+            if !changing.isEmpty {
                 NoticeBox(glyph: .clock, tone: .neutral,
                           title: changing.count == 1 ? "\(changing[0].name) está em alteração contínua" : "\(changing.count) pastas em alteração contínua",
                           message: changing.count == 1 ? changing[0].statusDetail

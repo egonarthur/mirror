@@ -98,6 +98,19 @@ struct PresentationTests {
             #expect(snap.title != OverallStatus.synced.title)
         }
     }
+
+    @Test("1.6.2: pasta em alteração contínua ganha aviso próprio quando outro estado ocupa o painel")
+    func changingOutsideHero() {
+        var snap = connected()
+        snap.folders = [folder(status: .changing), folder(status: .syncing)]
+        snap.overall = .syncing
+        #expect(Presentation.changingOutsideHero(snap).count == 1)
+        snap.overall = .changing
+        #expect(Presentation.changingOutsideHero(snap).isEmpty, "o painel principal já diz")
+        snap.overall = .syncing
+        snap.folders[0].isPaused = true
+        #expect(Presentation.changingOutsideHero(snap).isEmpty, "pasta pausada não está sendo segurada")
+    }
 }
 
 @Suite("Configuração começa pelo dispositivo")

@@ -52,7 +52,7 @@ extension MirrorService {
             if monitor.record(count, at: now) == .started, let f = config.folders.first(where: { $0.id == id }) {
                 store.tech(.info, "churn", "\(f.displayName): continuous changes; held, checked every \(Int(env.churnLimits.checkInterval))s, synced after \(Int(env.churnLimits.calm))s of quiet at a check")
                 store.record(ActivityEntry(kind: .info, result: .info, folderID: f.id, folderName: f.displayName,
-                                           message: "\(f.displayName) está sendo alterada continuamente e não será sincronizada enquanto isso. O Mirror confere a pasta a cada \(Self.minutes(env.churnLimits.checkInterval)) e a sincroniza quando as alterações pararem."))
+                                           message: "\(f.displayName) está sendo alterada continuamente e não será sincronizada enquanto isso. O Mirror confere a pasta a cada \(Self.duration(env.churnLimits.checkInterval)) e a sincroniza quando as alterações pararem."))
             }
             churn[id] = monitor
         }
@@ -65,22 +65,19 @@ extension MirrorService {
 
     /// Why folders changing continuously are not being synced, and when they will be (1.6.2).
     static func changingMessage(_ names: [String]) -> String {
-        switch names.count {
-        case 0, 1:
+        guard names.count > 1, let last = names.last else {
             let who = names.first.map { "A pasta \($0) está" } ?? "Uma pasta está"
             return "\(who) sendo alterada sem parar, por isso não está sendo sincronizada agora. Ela será sincronizada quando as alterações pararem."
-        default:
-            let list = names.dropLast().joined(separator: ", ") + " e " + names.last!
-            return "As pastas \(list) estão sendo alteradas sem parar, por isso não estão sendo sincronizadas agora. Elas serão sincronizadas quando as alterações pararem."
         }
+        let list = names.dropLast().joined(separator: ", ") + " e " + last
+        return "As pastas \(list) estão sendo alteradas sem parar, por isso não estão sendo sincronizadas agora. Elas serão sincronizadas quando as alterações pararem."
     }
 
-    /// "30 minutos", "1 minuto", "45 segundos" (tests use short limits).
-    static func minutes(_ interval: TimeInterval) -> String {
+    /// "30 minutos", "1 minuto"; seconds below a minute (tests use short limits).
+    static func duration(_ interval: TimeInterval) -> String {
         let s = Int(interval.rounded())
         if s < 60 { return s == 1 ? "1 segundo" : "\(s) segundos" }
-        let m = s / 60
-        return m == 1 ? "1 minuto" : "\(m) minutos"
+        return s / 60 == 1 ? "1 minuto" : "\(s / 60) minutos"
     }
 
     static func clock(_ date: Date) -> String {

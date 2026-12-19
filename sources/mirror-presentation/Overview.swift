@@ -78,10 +78,15 @@ public extension Presentation {
         case .synced: return "Suas réplicas estão atualizadas. O monitoramento continua ativo."
         case .paused: return "Suas cópias permanecem intactas. Retome quando desejar."
         case .waitingFile: return "Um arquivo ainda está sendo salvo no Mac. A cópia continua em seguida."
-        case .changing: return snapshot.message
         case .waitingDevice: return "Reconecte o dispositivo para continuar de onde parou."
         default: return snapshot.message
         }
+    }
+
+    /// Folders held by continuous changes that the hero does not mention because another state leads it
+    /// (1.6.2): they get their own notice among the decisions.
+    static func changingOutsideHero(_ snapshot: StatusSnapshot) -> [FolderSnapshot] {
+        snapshot.overall == .changing ? [] : snapshot.folders.filter { $0.status == .changing && !$0.isPaused }
     }
 
     static func primaryAction(_ snapshot: StatusSnapshot) -> PrimaryAction? {

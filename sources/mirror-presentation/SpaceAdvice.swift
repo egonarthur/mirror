@@ -37,9 +37,9 @@ public struct SpaceAdvice: Sendable, Hashable {
     static let minimumSavings: Int64 = 1_000_000_000
     static let compactUnit: Int64 = 4096
 
-    static func bytes(_ n: Int64) -> String {
+    static func bytes(_ n: Int64, style: ByteCountFormatter.CountStyle = .file) -> String {
         let f = ByteCountFormatter()
-        f.countStyle = .file
+        f.countStyle = style
         return f.string(fromByteCount: n)
     }
 
@@ -49,11 +49,7 @@ public struct SpaceAdvice: Sendable, Hashable {
     }
 
     /// Block sizes are powers of two: 131 072 bytes is shown as "128 KB", as Disk Utility does.
-    static func block(_ n: Int64) -> String {
-        let f = ByteCountFormatter()
-        f.countStyle = .memory
-        return f.string(fromByteCount: n)
-    }
+    static func block(_ n: Int64) -> String { bytes(n, style: .memory) }
 }
 
 extension Presentation {

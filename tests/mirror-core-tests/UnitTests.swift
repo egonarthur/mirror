@@ -322,4 +322,14 @@ struct ChurnMonitorTests {
         _ = m.record(2, at: at(0)); #expect(m.record(2, at: at(1)) == .started)
         #expect(m.refresh(now: at(-100)) == .ended)
     }
+
+    @Test("1.6.2: aviso de alteração contínua cita as pastas pelo nome e o intervalo em palavras")
+    func changingWording() {
+        #expect(MirrorService.changingMessage(["mamba"]).hasPrefix("A pasta mamba está sendo alterada sem parar"))
+        #expect(MirrorService.changingMessage([]).hasPrefix("Uma pasta está"))
+        #expect(MirrorService.changingMessage(["a", "b", "c"]).hasPrefix("As pastas a, b e c estão sendo alteradas"))
+        #expect(MirrorService.duration(1800) == "30 minutos")
+        #expect(MirrorService.duration(60) == "1 minuto")
+        #expect(MirrorService.duration(10) == "10 segundos")
+    }
 }
