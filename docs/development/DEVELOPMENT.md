@@ -26,7 +26,8 @@ sources/mirror-core/            MirrorCore: motor, sem interface, testável isol
                    agendamento, trabalhos, conferência), +Status (saúde, notificações, snapshots),
                    +Destinations (local das cópias); HealthMonitor (decisões puras do watchdog)
 sources/mirror-presentation/    MirrorPresentation: regras puras de exibição, sem E/S e sem estado;
-                                DestinationOption é a única tradução da escolha de local para o motor
+                                DestinationOption é a única tradução da escolha de local para o motor;
+                                SpaceAdvice decide o aviso de formato que desperdiça espaço
 sources/mirror/                 Mirror: app SwiftUI
   app/             MirrorApp (cenas), AppModel (ponte @Observable), AppDelegate (ciclo de vida,
                    notificações, login), ScreenRenderer (só DEBUG)

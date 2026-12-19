@@ -8,6 +8,7 @@ struct DevicesView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmForget = false
     @State private var showTechnical = false
+    @State private var showSpaceSteps = false
 
     var body: some View {
         ScrollView {
@@ -52,6 +53,12 @@ struct DevicesView: View {
         } message: {
             Text("O espelhamento será interrompido. As pastas de origem e as cópias existentes serão mantidas.")
         }
+        .alert("Como reformatar o dispositivo", isPresented: $showSpaceSteps) {
+            Button("Agora não", role: .cancel) {}
+            Button("Abrir Utilitário de Disco") { Finder.openDiskUtility() }
+        } message: {
+            Text(SpaceAdvice.steps.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n\n"))
+        }
     }
 
     @ViewBuilder private func content(_ device: DeviceSnapshot) -> some View {
@@ -68,6 +75,11 @@ struct DevicesView: View {
                 }
             }
             Card { overview(device) }
+            if let advice = Presentation.spaceAdvice(device, folders: model.snapshot.folders) {
+                NoticeBox(glyph: .drive, tone: .neutral, title: advice.title, message: advice.message) {
+                    Button("Como resolver…") { showSpaceSteps = true }
+                }
+            }
             Card(title: "Configuração") {
                 CardRow(title: "Pasta padrão para novas cópias",
                         detail: device.defaultFolder.isEmpty ? "Pasta com o nome da origem, na raiz" : device.defaultFolder) {

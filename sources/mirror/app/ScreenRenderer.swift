@@ -295,10 +295,21 @@ enum ScreenRenderer {
         preparing.folders[0].status = .pending
         var multiple = syncing
         multiple.availableVolumes.append(secondVolume)
+        // ExFAT with 128 KB blocks and many small files: the format advice (1.6.1).
+        var wasteful = synced
+        wasteful.device?.volume?.fileSystemType = "exfat"
+        wasteful.device?.volume?.fileSystemDescription = "ExFAT"
+        wasteful.device?.volume?.allocationUnit = 131_072
+        wasteful.device?.volume?.totalCapacity = 512_000_000_000
+        wasteful.device?.volume?.availableCapacity = 277_000_000_000
+        wasteful.folders = [folder("Projetos", .synced, files: 1_188_541, bytes: 77_100_000_000)]
+        wasteful.folders[0].destinationEstimate = 231_500_000_000
+        wasteful.device?.storage = StorageSummary(capacity: 512_000_000_000, free: 277_000_000_000, managedEstimate: 231_500_000_000,
+                                                  otherEstimate: 3_500_000_000, sourcesBytes: 77_100_000_000, pendingEstimate: 0)
         return [("setup-connected", connectedSetup, .overview), ("service-unresponsive", unresponsive, .overview), ("devices-unselected", unselected, .devices), ("devices-empty", empty, .devices), ("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
                 ("reconnected", preparing, .overview), ("folders-empty", noFolders, .folders), ("activity-empty", synced, .activity), ("attention", attention, .overview), ("multiple-devices", multiple, .devices), ("first-use", empty, .overview), ("no-folders", noFolders, .overview), ("paused", paused, .overview),
                 ("ejected", ejected, .devices), ("long-names", longNames, .folders), ("no-space", full, .overview), ("overview-syncing", syncing, .overview), ("overview-synced", synced, .overview), ("overview-waiting", waiting, .overview),
-                ("devices", syncing, .devices), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]
+                ("devices", syncing, .devices), ("devices-wasteful-format", wasteful, .devices), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]
     }
 }
 #endif

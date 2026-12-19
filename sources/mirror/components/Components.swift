@@ -195,4 +195,9 @@ enum Finder {
     static func open(_ path: String) {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
+    /// Opens Disk Utility. The Mirror itself never formats a device (1.6.1).
+    static func openDiskUtility() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.DiskUtility") else { NSSound.beep(); return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
 }

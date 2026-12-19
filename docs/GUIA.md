@@ -1,7 +1,7 @@
 # Guia do Mirror — instalação e uso
 
 Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
-Válido para a versão 1.6.0.
+Válido para a versão 1.6.1.
 
 O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
 é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.
@@ -130,7 +130,9 @@ ativado no Mac, as animações param.
   **Ver arquivos da origem…** (prévia de até 250 itens), itens ignorados, atividade e remoção.
 - **Dispositivo:** o dispositivo escolhido, conexão e espaço (Mirror, outros arquivos, livre). Em
   **Configuração**, a pasta padrão; em **Detalhes técnicos**, formato e identificador. **Trocar
-  dispositivo** fica no topo; **Remover seleção…**, no menu **⋯**.
+  dispositivo** fica no topo; **Remover seleção…**, no menu **⋯**. Se o formato do dispositivo
+  desperdiçar muito espaço com arquivos pequenos, aparece um aviso (veja **Formato do SSD e espaço
+  ocupado**, na seção 10).
 - **Atividade:** o histórico por dia, com busca e filtros. **Ver detalhes…** (ou dois cliques) mostra
   caminhos e informações técnicas. **Exportar** fica no topo.
 - **Ajustes:** início com a sessão, notificações e tema; proteção contra exclusões em grande quantidade;
@@ -210,6 +212,28 @@ Você pode ejetar o SSD e usá-lo em outro Mac ou PC por quanto tempo quiser.
   antes de recriá-la e não apaga nada.
 - Se o SSD for **formatado**, ele passa a ser outro dispositivo. Escolha-o de novo em **Dispositivo ›
   Trocar dispositivo**; a primeira cópia é feita outra vez.
+
+### Formato do SSD e espaço ocupado
+
+Em exFAT e FAT, cada arquivo ocupa no mínimo um bloco inteiro do dispositivo, por menor que seja. Num SSD
+grande em exFAT, o bloco costuma ser de 128 KB: um arquivo de 2 KB ocupa 128 KB. Com muitos arquivos
+pequenos (código, fotos em miniatura, documentos), a cópia pode ocupar duas ou três vezes o tamanho que tem
+no Mac. Em APFS, o bloco é de 4 KB e quase não há desperdício.
+
+Quando isso acontece, a tela **Dispositivo** mostra o aviso **O formato do dispositivo desperdiça espaço**,
+com o tamanho dos arquivos, o espaço que ocupam e uma estimativa em APFS. **Como resolver…** mostra o passo
+a passo e abre o **Utilitário de Disco**. O Mirror nunca formata o dispositivo: reformatar apaga tudo nele,
+inclusive o que não é cópia do Mirror, e essa decisão é sua. Ao escolher um dispositivo com blocos grandes,
+a confirmação também avisa disso, antes da primeira cópia.
+
+Para reformatar:
+1. Guarde em outro lugar o que houver no SSD além das cópias do Mirror.
+2. Pause a sincronização. Sem a pausa, o Mirror não libera o SSD e o Utilitário de Disco não consegue
+   apagá-lo.
+3. No **Utilitário de Disco**, selecione o SSD, clique em **Apagar** e escolha **APFS**. Escolha exFAT
+   só se também for usar o SSD no Windows.
+4. Retome a sincronização, escolha o SSD de novo em **Dispositivo › Trocar dispositivo** e autorize as
+   pastas. A primeira cópia é refeita a partir do Mac.
 
 ## 11. Repouso, desligamento e reinício do Mac
 

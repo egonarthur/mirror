@@ -24,7 +24,7 @@ public enum VolumeInspector {
         let total = Int64(v?.volumeTotalCapacity ?? Int(Int64(fs.f_blocks) * Int64(fs.f_bsize)))
         let available = Int64(v?.volumeAvailableCapacity ?? Int(Int64(fs.f_bavail) * Int64(fs.f_bsize)))
         let isRemovable = (v?.volumeIsRemovable ?? false) || (v?.volumeIsEjectable ?? false)
-        return VolumeInfo(
+        var info = VolumeInfo(
             path: mountPoint,
             name: v?.volumeLocalizedName ?? v?.volumeName ?? (mountPoint as NSString).lastPathComponent,
             uuid: v?.volumeUUIDString,
@@ -37,6 +37,8 @@ public enum VolumeInspector {
             isRemovable: isRemovable,
             isCaseSensitive: v?.volumeSupportsCaseSensitiveNames ?? false,
             deviceID: Int32(st.st_dev))
+        if fs.f_bsize > 0 { info.allocationUnit = Int64(fs.f_bsize) }
+        return info
     }
 
     /// External (non-system) local volumes that can be chosen as a destination.

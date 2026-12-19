@@ -152,7 +152,10 @@ public final class SyncRunner {
             restoreDirectoryDates()
             ops.flushDevice()
             // Files seen in the source. With unreadable areas it is a lower bound, which is still the honest number.
-            if isFull { outcome.fullScan = (scannedFiles, scannedBytes); outcome.fullScanAllocated = allocatedEstimate }
+            if isFull {
+                outcome.fullScan = (scannedFiles, scannedBytes); outcome.fullScanAllocated = allocatedEstimate
+                store.tech(.info, "storage", "\(folder.displayName): files=\(scannedFiles) bytes=\(scannedBytes) allocated≈\(allocatedEstimate) unit=\(allocationUnit)")
+            }
             // Issues inside processed scopes that did not happen again are resolved.
             let keep = reported.union(knownIssues.keys.filter { path in unreadAreas.contains { area in
                 area.isEmpty || path == area || path.hasPrefix(area + "/") } })

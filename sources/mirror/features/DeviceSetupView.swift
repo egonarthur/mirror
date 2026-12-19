@@ -1,3 +1,4 @@
+import MirrorPresentation
 import SwiftUI
 import MirrorCore
 
@@ -129,6 +130,7 @@ struct DeviceSelectionList: View {
             text += " As cópias no dispositivo anterior serão mantidas. Cada origem precisa ser autorizada no dispositivo escolhido; autorizações anteriores dele são preservadas."
         }
         if let note = volume.capabilities.limitationNote { text += "\n\n" + note }
+        if let note = Presentation.allocationNote(volume) { text += "\n\n" + note }
         return text
     }
 }

@@ -18,6 +18,8 @@ public struct VolumeInfo: Sendable, Hashable, Identifiable {
     public var isRemovable: Bool
     public var isCaseSensitive: Bool
     public var deviceID: Int32
+    /// Allocation unit (cluster) of the file system: every file takes at least this much space (1.6.1).
+    public var allocationUnit: Int64 = 4096
 
     public init(path: String, name: String, uuid: String?, totalCapacity: Int64, availableCapacity: Int64,
                 fileSystemType: String, fileSystemDescription: String, isReadOnly: Bool, isInternal: Bool,

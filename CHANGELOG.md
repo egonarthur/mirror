@@ -2,6 +2,22 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.1 — 2026-12-19 (aviso de formato)
+
+Sem mudança no comportamento do espelho.
+
+- Espaço: em exFAT e FAT com blocos grandes, cada arquivo ocupa um bloco inteiro, por menor que seja. Num
+  SSD de 512 GB em exFAT (blocos de 128 KB), 1,19 milhão de arquivos que somam 77 GB ocupavam cerca de
+  231 GB. Isso não é falha do Mirror: os arquivos apagados liberam o espaço normalmente. Agora a tela
+  **Dispositivo** mostra **O formato do dispositivo desperdiça espaço** quando o desperdício é grande, com
+  o tamanho dos arquivos, o espaço ocupado e uma estimativa em APFS. **Como resolver…** mostra o passo a
+  passo e abre o Utilitário de Disco. A confirmação ao escolher um dispositivo com blocos grandes também
+  avisa, antes da primeira cópia.
+- O Mirror não formata dispositivos (ARCHITECTURE D29): reformatar apaga o volume inteiro, inclusive o que
+  não é do Mirror, e fica com o Utilitário de Disco.
+- Log técnico: cada passada completa registra arquivos, bytes, espaço estimado no dispositivo e o tamanho
+  do bloco (`storage`).
+
 ## 1.6.0 — 2026-12-17 (mais leve)
 
 Sem mudança no comportamento do espelho.
