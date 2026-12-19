@@ -6,9 +6,9 @@ import Testing
 /// disconnections and sleep/wake, sampling resources. Run with `MIRROR_SOAK=<minutes> scripts/test.sh --disk --filter Soak`.
 /// Nothing is asserted about absolute numbers; growth trends are printed (SOAK lines) for the report.
 ///
-/// The constant load is exactly what 1.5.0 recognizes as continuous change (D28). With the real limits (calm 2 min,
-/// check every hour) syncs were held for the rest of the run and the soak measured an idle folder (1.5.1). The limits
-/// are scaled down ten times, so the folder is still recognized and held, but synced every 2 min under load.
+/// The constant load is exactly what 1.5.0 recognizes as continuous change (D28). Since 1.6.2 a folder that never
+/// stops changing is never synced, so with holding on the soak would measure an idle folder. Holding is turned off
+/// here (it has its own unit and disk-image tests): the soak measures syncs under constant load.
 @Suite("Resistência (uso contínuo)", .serialized,
        .enabled(if: ProcessInfo.processInfo.environment["MIRROR_SOAK"] != nil && ProcessInfo.processInfo.environment["MIRROR_DISK_TESTS"] != nil))
 struct SoakTests {
@@ -25,7 +25,7 @@ struct SoakTests {
     @Test("Uso contínuo com alterações, desconexões e repouso")
     func soak() throws {
         let minutes = Double(ProcessInfo.processInfo.environment["MIRROR_SOAK"] ?? "") ?? 10
-        let churn = ChurnMonitor.Limits(slot: 6, window: 60, minActiveSlots: 6, minEvents: 30, calm: 12, checkInterval: 120)
+        let churn = ChurnMonitor.Limits(minEvents: Int.max)
         let h = try ServiceHarness(churn: churn)
         let img = try DiskImage(fs: "APFS", name: "MirrorSK-\(Int.random(in: 1000...9999))", sizeMB: 300, in: h.base)
         h.volumes.set([img.mountPath!])
@@ -44,20 +44,14 @@ struct SoakTests {
         func syncs() -> Int {
             h.service.store.activities(ActivityFilter(from: start, kinds: [.syncCompleted], limit: 100_000)).count
         }
-        /// Syncs since the folder was first recognized as changing continuously (held back from then on).
-        func heldSyncs() -> Int? {
-            let entered = h.service.store.activities(ActivityFilter(from: start, kinds: [.info], limit: 100_000))
-                .filter { $0.message.contains("alterada continuamente") }.map(\.timestamp).min()
-            return entered.map { h.service.store.activities(ActivityFilter(from: $0, kinds: [.syncCompleted], limit: 100_000)).count }
-        }
         let dbPath = h.base + "/support/mirror.sqlite"
         func sample() {
             h.service.store.flush()
             let db = ((try? FileManager.default.attributesOfItem(atPath: dbPath)[.size] as? Int) ?? 0)
                 + ((try? FileManager.default.attributesOfItem(atPath: dbPath + "-wal")[.size] as? Int) ?? 0)
-            let line = String(format: "t=%4.0fs rss=%.1fMB fds=%d threads=%d db=%.1fKB ops=%d syncs=%d held=%@ status=%@",
+            let line = String(format: "t=%4.0fs rss=%.1fMB fds=%d threads=%d db=%.1fKB ops=%d syncs=%d status=%@",
                               Date().timeIntervalSince(start), Benchmarks.residentMB(), Self.openFDs(), Self.threadCount(),
-                              Double(db) / 1024, ops, syncs(), heldSyncs().map(String.init) ?? "-", h.service.currentSnapshot().overall.title)
+                              Double(db) / 1024, ops, syncs(), h.service.currentSnapshot().overall.title)
             samples.append(line)
             print("SOAK " + line)
         }
@@ -83,20 +77,16 @@ struct SoakTests {
                 nextUnplug = now.addingTimeInterval(180)
             }
         }
-        // Recognized and held, but still synced under load: at least half of the periodic checks the run allows.
-        let expected = max(1, Int(minutes * 60 / churn.checkInterval) / 2)
-        let held = heldSyncs()
-        #expect(held != nil, "the constant load is recognized as continuous change")
-        #expect((held ?? 0) >= expected, "syncs while held back: \(held.map(String.init) ?? "-"), expected at least \(expected)")
-        // Converge and verify content. Dating the files (so none counts as "still being saved") is itself a change:
-        // the folder settles after `calm`, then syncs.
+        // Synced under load, at least once a minute on average.
+        #expect(syncs() >= Int(minutes), "syncs under constant load: \(syncs())")
+        // Converge and verify content. Dating the files (so none counts as "still being saved") is itself a change.
         for rel in (FileManager.default.enumerator(atPath: h.source)?.allObjects as? [String] ?? []) {
             let t = Date().addingTimeInterval(-60).timeIntervalSince1970
             var times = [timespec(tv_sec: Int(t), tv_nsec: 0), timespec(tv_sec: Int(t), tv_nsec: 0)]
             utimensat(AT_FDCWD, h.source + "/" + rel, &times, AT_SYMLINK_NOFOLLOW)
         }
         h.service.syncNow()
-        h.waitFor("converged", timeout: churn.calm + 180) { $0.overall == .synced && $0.issues.isEmpty }
+        h.waitFor("converged", timeout: 180) { $0.overall == .synced && $0.issues.isEmpty }
         sample()
         let src = treeHashes(h.source), dst = treeHashes(img.mountPath! + "/Mirror/Trabalho")
         #expect(src == dst, "mirror differs after soak")

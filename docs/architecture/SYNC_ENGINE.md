@@ -20,8 +20,9 @@ Um *job* = (pasta monitorada, conjunto de diretórios relativos, recursivo ou n�
 
 Escopos sujos por pasta são **coalescidos** (um ancestral recursivo absorve descendentes) e
 disparados após uma janela de quietude de **2 s** (máximo **10 s** sob eventos contínuos). Uma pasta em
-**alteração contínua** por vários minutos espera a calma (2 min) ou, no máximo, 1 h
-([RELIABILITY.md](RELIABILITY.md#pasta-em-alteração-contínua-150-d28)).
+**alteração contínua** por vários minutos não é sincronizada enquanto muda: é conferida a cada 30 min e
+sincronizada na conferência em que estiver parada há ≥ 5 min
+([RELIABILITY.md](RELIABILITY.md#pasta-em-alteração-contínua-150-revista-na-162-d28)).
 
 ## Pipeline por diretório
 

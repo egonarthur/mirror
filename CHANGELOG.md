@@ -2,6 +2,22 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.2 — 2026-12-19 (pasta em alteração contínua)
+
+- Pasta em alteração contínua (D28 revista): enquanto ela muda, o Mirror não a sincroniza. A cada 30
+  minutos ele confere a pasta: se ela estiver parada há pelo menos 5 minutos, sincroniza; se ainda estiver
+  mudando, não faz nada e confere de novo 30 minutos depois. Antes, a 1.5.0 forçava uma sincronização a
+  cada hora e saía do estado após 2 minutos de calma. Numa pasta com builds (`node_modules`, `.next`,
+  `.git`), isso deu 269 sincronizações num dia e conferências de 30–40 minutos (35–38 mil itens) emendadas,
+  que nunca terminavam de alcançar a pasta. Consequência: uma pasta que nunca para só é sincronizada quando
+  parar ou quando você pedir (**Sincronizar**).
+- Aviso: a Visão geral mostra **<pasta> está em alteração contínua**, com o motivo e o horário da próxima
+  verificação, também quando outra pasta está sincronizando. A mensagem principal cita o nome da pasta.
+- Log técnico: cada verificação que encontra a pasta ainda mudando é registrada (`churn`).
+- Testes: regras novas no `ChurnMonitor` (nada roda enquanto muda; liberação só numa verificação). O teste
+  de integração confirma que nenhuma sincronização acontece em mais de duas verificações com a pasta
+  mudando. O teste de uso contínuo (`MIRROR_SOAK`) desliga a retenção para medir sincronizações sob carga.
+
 ## 1.6.1 — 2026-12-19 (aviso de formato)
 
 Sem mudança no comportamento do espelho.

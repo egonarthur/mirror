@@ -78,7 +78,7 @@ public extension Presentation {
         case .synced: return "Suas réplicas estão atualizadas. O monitoramento continua ativo."
         case .paused: return "Suas cópias permanecem intactas. Retome quando desejar."
         case .waitingFile: return "Um arquivo ainda está sendo salvo no Mac. A cópia continua em seguida."
-        case .changing: return "Há muitas alterações seguidas no Mac. A cópia é feita quando elas pararem ou, no máximo, a cada hora."
+        case .changing: return snapshot.message
         case .waitingDevice: return "Reconecte o dispositivo para continuar de onde parou."
         default: return snapshot.message
         }

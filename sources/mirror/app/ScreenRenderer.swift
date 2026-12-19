@@ -295,6 +295,15 @@ enum ScreenRenderer {
         preparing.folders[0].status = .pending
         var multiple = syncing
         multiple.availableVolumes.append(secondVolume)
+        // A folder held by continuous changes while another one syncs: its own notice (1.6.2).
+        var changingOther = syncing
+        changingOther.folders[0].status = .changing
+        changingOther.folders[0].statusDetail = "Está sendo alterada sem parar, por isso não está sendo sincronizada. Será sincronizada quando as alterações pararem. Próxima verificação às 12:30."
+        var changingOnly = synced
+        changingOnly.folders[0].status = .changing
+        changingOnly.folders[0].statusDetail = changingOther.folders[0].statusDetail
+        changingOnly.overall = .changing
+        changingOnly.message = "A pasta Documents está sendo alterada sem parar, por isso não está sendo sincronizada agora. Ela será sincronizada quando as alterações pararem."
         // ExFAT with 128 KB blocks and many small files: the format advice (1.6.1).
         var wasteful = synced
         wasteful.device?.volume?.fileSystemType = "exfat"
@@ -309,7 +318,7 @@ enum ScreenRenderer {
         return [("setup-connected", connectedSetup, .overview), ("service-unresponsive", unresponsive, .overview), ("devices-unselected", unselected, .devices), ("devices-empty", empty, .devices), ("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
                 ("reconnected", preparing, .overview), ("folders-empty", noFolders, .folders), ("activity-empty", synced, .activity), ("attention", attention, .overview), ("multiple-devices", multiple, .devices), ("first-use", empty, .overview), ("no-folders", noFolders, .overview), ("paused", paused, .overview),
                 ("ejected", ejected, .devices), ("long-names", longNames, .folders), ("no-space", full, .overview), ("overview-syncing", syncing, .overview), ("overview-synced", synced, .overview), ("overview-waiting", waiting, .overview),
-                ("devices", syncing, .devices), ("devices-wasteful-format", wasteful, .devices), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]
+                ("devices", syncing, .devices), ("devices-wasteful-format", wasteful, .devices), ("changing-other-syncing", changingOther, .overview), ("changing-only", changingOnly, .overview), ("changing-folders", changingOnly, .folders), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]
     }
 }
 #endif

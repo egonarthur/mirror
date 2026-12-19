@@ -50,18 +50,23 @@ ou quando o item deixa de existir na origem. Notificação só quando um item en
 - O estado em memória (escopos sujos) é descartável: a reconciliação completa na inicialização o
   reconstrói a partir do disco.
 
-## Pasta em alteração contínua (1.5.0, D28)
+## Pasta em alteração contínua (1.5.0, revista na 1.6.2, D28)
 
 `ChurnMonitor` conta os eventos do FSEvents por pasta em fatias de 1 min. Com eventos em ≥ 6 dos últimos
 10 min e ≥ 300 eventos na janela, a pasta entra em **alteração contínua**:
 
-- sincronizações por evento, novas tentativas, passadas completas e verificações dela esperam 2 min sem
-  eventos (o estado termina e tudo roda) ou, no máximo, 1 h desde a última sincronização;
+- sincronizações por evento, novas tentativas, passadas completas e verificações dela esperam;
+- a cada 30 min a pasta é conferida: parada há ≥ 5 min, o estado termina e tudo roda; ainda mudando,
+  nada é feito e a próxima conferência fica 30 min depois (1.6.2: não há mais sincronização forçada a
+  cada hora nem saída do estado após 2 min de calma entre conferências);
+- a Visão geral mostra um aviso com o horário da próxima conferência, também quando outra pasta está
+  sincronizando;
 - **Sincronizar** do usuário passa na frente uma vez; a primeira cópia de uma pasta nunca espera;
 - nada é descartado: os escopos ficam na fila e adiar nunca vira exclusão;
 - o monitor de saúde e a declaração de atividade (App Nap) ignoram o trabalho segurado, e o agendador
   acorda na hora certa;
-- o histórico registra o início e o fim; o log técnico usa a categoria `churn`.
+- o histórico registra o início e o fim; o log técnico usa a categoria `churn`, inclusive para cada
+  conferência que encontra a pasta ainda mudando.
 
 ## Desconexão do destino
 

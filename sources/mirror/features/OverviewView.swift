@@ -21,7 +21,8 @@ struct OverviewView: View {
                         HeroPanel()
                     }
                     if snap.startupWarning != nil || snap.device?.problem == .markerMissing
-                        || snap.folders.contains(where: { $0.heldDeletion != nil || $0.sourceReplaced || $0.destinationReplaced || $0.status == .awaitingAuthorization }) {
+                        || snap.folders.contains(where: { $0.heldDeletion != nil || $0.sourceReplaced || $0.destinationReplaced || $0.status == .awaitingAuthorization })
+                        || (snap.overall != .changing && snap.folders.contains { $0.status == .changing && !$0.isPaused }) {
                         DecisionsSection().padding(.top, 15)
                     }
                     if !snap.issues.isEmpty {
@@ -363,7 +364,8 @@ private struct SetupIntroduction: View {
 
 // MARK: - Decisions and pending items
 
-/// Decisions only the user can make: held deletions, replaced source, missing mirror area, device setup.
+/// Decisions only the user can make: held deletions, replaced source, missing mirror area, device setup. Also a
+/// folder held by continuous changes while others sync (1.6.2), which the hero does not show then.
 private struct DecisionsSection: View {
     @Environment(AppModel.self) private var model
     @State private var replacedToConfirm: FolderSnapshot?
@@ -399,6 +401,14 @@ private struct DecisionsSection: View {
                         Button("Usar esta pasta") { model.confirmSource(folder.id) }
                     }
                 }
+            }
+            // The hero already says it when nothing else is happening; otherwise the held folder gets its own notice.
+            let changing = snap.folders.filter { $0.status == .changing && !$0.isPaused }
+            if !changing.isEmpty, snap.overall != .changing {
+                NoticeBox(glyph: .clock, tone: .neutral,
+                          title: changing.count == 1 ? "\(changing[0].name) está em alteração contínua" : "\(changing.count) pastas em alteração contínua",
+                          message: changing.count == 1 ? changing[0].statusDetail
+                                                       : "Elas não estão sendo sincronizadas agora e serão sincronizadas quando as alterações pararem.")
             }
             let awaiting = snap.folders.filter { $0.status == .awaitingAuthorization }
             if !awaiting.isEmpty {

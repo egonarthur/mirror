@@ -259,41 +259,61 @@ struct ChurnMonitorTests {
         #expect(!m.isChurning)
     }
 
-    @Test("alterações grandes e contínuas: espera a calma ou a conferência a cada hora; o pedido manual reinicia")
-    func sustainedStreamIsHeld() {
-        var m = ChurnMonitor()
+    /// Starts a sustained stream (10 events every 5 s) until the folder is churning; returns when it started.
+    private func churning(_ m: inout ChurnMonitor) throws -> Date {
         var started: Date?
         for s in stride(from: 0.0, to: 600, by: 5) where started == nil {
             if m.record(10, at: at(s)) == .started { started = at(s) }
         }
-        let start = try! #require(started)
+        let start = try #require(started)
         #expect(start.timeIntervalSince(t0) >= 300, "needs at least 6 active minutes")
         #expect(m.isChurning)
-        // Changing every 5 s: held until 2 min of calm, capped by the hourly check.
+        return start
+    }
+
+    @Test("1.6.2: enquanto a pasta muda, nada roda; a cada 30 min ela é conferida e só é liberada se estiver parada")
+    func sustainedStreamIsHeld() throws {
+        var m = ChurnMonitor()
+        let start = try churning(&m)
+        #expect(m.nextCheck == start.addingTimeInterval(1800))
+        // Changing every 5 s for 3 hours: never released, checked every 30 min, nothing in between.
         var now = start
-        while now < start.addingTimeInterval(3000) {
+        var checks = 0
+        while now < start.addingTimeInterval(3 * 3600) {
             now = now.addingTimeInterval(5)
             _ = m.record(10, at: now)
-            #expect(m.refresh(now: now) == nil)
-            let until = try! #require(m.heldUntil(now: now))
-            #expect(until <= start.addingTimeInterval(3600))
-            #expect(until <= now.addingTimeInterval(120))
+            let t = m.refresh(now: now)
+            #expect(t != .ended, "still changing: never released")
+            if t == .postponed { checks += 1; #expect(m.nextCheck == now.addingTimeInterval(1800)) }
+            let until = try #require(m.heldUntil(now: now))
+            #expect(until > now && until <= now.addingTimeInterval(1800))
         }
-        // The hourly check comes due even if the stream never stops.
-        let check = start.addingTimeInterval(3600)
-        for s in stride(from: 3005.0, through: 3600, by: 5) {
-            _ = m.record(10, at: start.addingTimeInterval(s))
-        }
-        #expect(m.heldUntil(now: check) == nil, "periodic check due")
-        m.checked(at: check)
-        _ = m.record(10, at: check.addingTimeInterval(5))
-        #expect(m.heldUntil(now: check.addingTimeInterval(5)) != nil, "next check counts from the last one")
-        // Changes stop: two minutes later it is a normal folder again.
-        let last = check.addingTimeInterval(5)
-        #expect(m.refresh(now: last.addingTimeInterval(60)) == nil)
-        #expect(m.heldUntil(now: last.addingTimeInterval(120)) == nil)
-        #expect(m.refresh(now: last.addingTimeInterval(120)) == .ended)
+        #expect(checks == 6, "one check every 30 min: \(checks)")
+        #expect(m.isChurning)
+    }
+
+    @Test("1.6.2: parada logo depois de uma conferência, a pasta espera a próxima; parada há 5 min, é liberada")
+    func releasedOnlyAtACheck() throws {
+        var m = ChurnMonitor()
+        let start = try churning(&m)
+        let last = start.addingTimeInterval(60)
+        _ = m.record(10, at: last)
+        // Quiet from `last` on: 2 or 10 minutes of calm do not release it before the check.
+        #expect(m.refresh(now: last.addingTimeInterval(120)) == nil)
+        #expect(m.refresh(now: last.addingTimeInterval(600)) == nil)
+        #expect(m.heldUntil(now: last.addingTimeInterval(600)) == start.addingTimeInterval(1800))
+        // At the check, quiet for well over 5 min: released.
+        #expect(m.refresh(now: start.addingTimeInterval(1800)) == .ended)
         #expect(!m.isChurning)
+        #expect(m.heldUntil(now: start.addingTimeInterval(1800)) == nil)
+
+        // Changed 4 min before the check: not stopped yet, postponed 30 min.
+        var n = ChurnMonitor()
+        let s2 = try churning(&n)
+        _ = n.record(10, at: s2.addingTimeInterval(1800 - 240))
+        #expect(n.refresh(now: s2.addingTimeInterval(1800)) == .postponed)
+        #expect(n.refresh(now: s2.addingTimeInterval(1800 + 600)) == nil, "no release between checks")
+        #expect(n.refresh(now: s2.addingTimeInterval(3600)) == .ended)
     }
 
     @Test("relógio voltando para trás encerra o estado em vez de segurar a pasta")

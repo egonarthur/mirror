@@ -1,7 +1,7 @@
 # Guia do Mirror — instalação e uso
 
 Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
-Válido para a versão 1.6.1.
+Válido para a versão 1.6.2.
 
 O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
 é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.
@@ -162,7 +162,7 @@ desconectado, eles não aparecem como se fossem atuais.
 | **Sincronizando** / **Realizando primeira cópia** | Copiando agora |
 | **Preparando sincronização** | Conferindo as pastas, por exemplo ao abrir o app, ao reconectar o dispositivo ou ao acordar o Mac |
 | **Aguardando arquivo** | Um arquivo ainda está sendo salvo por outro app; ele é copiado assim que terminar |
-| **Pasta em alteração contínua** | Uma pasta está recebendo muitas alterações seguidas há vários minutos (por exemplo, um app gerando ou regravando muitos arquivos). Em vez de copiar sem parar, o Mirror espera as alterações pararem (2 minutos de calma) e, enquanto isso, confere a pasta no máximo a cada hora. Nada é perdido; **Sincronizar** copia na hora |
+| **Pasta em alteração contínua** | Uma pasta está recebendo muitas alterações seguidas há vários minutos (por exemplo, um build, um app gerando ou regravando muitos arquivos). Enquanto ela muda, o Mirror não a sincroniza. A cada 30 minutos ele confere a pasta: se ela estiver parada há pelo menos 5 minutos, sincroniza; se ainda estiver mudando, não faz nada e confere de novo 30 minutos depois. A Visão geral mostra um aviso com o horário da próxima verificação. Nada é perdido; **Sincronizar** copia na hora |
 | **Sincronização pausada** | Você pausou; nada é copiado até retomar |
 | **Dispositivo ejetado** | Você ejetou o dispositivo. Não é um erro: a sincronização volta sozinha ao reconectar |
 | **Dispositivo desconectado** | O dispositivo não está presente (cabo removido, desligado ou ausente). Também volta sozinho |

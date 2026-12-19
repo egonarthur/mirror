@@ -194,7 +194,7 @@ extension MirrorService {
             else if running { status = stats.initialDone ? .syncing : .initialCopy }
             else if let until = heldBack(f, now: Date()) {
                 status = .changing
-                detail = "Muitas alterações seguidas. A cópia será feita quando elas pararem ou, no máximo, às \(Self.clock(until))."
+                detail = "Está sendo alterada sem parar, por isso não está sendo sincronizada. Será sincronizada quando as alterações pararem. Próxima verificação às \(Self.clock(until))."
             }
             else if rt.needsFull || !rt.dirty.isEmpty || !rt.verified { status = .pending }
             else if fIssues.contains(where: \.needsAttention) { status = .attention; detail = "\(fIssues.filter(\.needsAttention).count) item(ns) precisam de atenção." }
@@ -256,7 +256,7 @@ extension MirrorService {
         } else if statuses.contains(.pending) {
             overall = .preparing; message = "Verificando as pastas."
         } else if statuses.contains(.changing) {
-            overall = .changing; message = "Uma pasta está em alteração contínua. A cópia será feita quando as alterações pararem ou, no máximo, a cada hora."
+            overall = .changing; message = Self.changingMessage(folders.filter { $0.status == .changing && !$0.isPaused }.map(\.name))
         } else if statuses.contains(.waitingFile) {
             overall = .waitingFile; message = "Aguardando o arquivo terminar de ser salvo."
         } else if statuses.contains(.partial) {

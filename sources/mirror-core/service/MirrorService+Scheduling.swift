@@ -50,9 +50,9 @@ extension MirrorService {
         for (id, count) in counts {
             var monitor = churn[id] ?? ChurnMonitor(limits: env.churnLimits)
             if monitor.record(count, at: now) == .started, let f = config.folders.first(where: { $0.id == id }) {
-                store.tech(.info, "churn", "\(f.displayName): continuous changes; syncs wait for calm or \(Int(env.churnLimits.checkInterval))s")
+                store.tech(.info, "churn", "\(f.displayName): continuous changes; held, checked every \(Int(env.churnLimits.checkInterval))s, synced after \(Int(env.churnLimits.calm))s of quiet at a check")
                 store.record(ActivityEntry(kind: .info, result: .info, folderID: f.id, folderName: f.displayName,
-                                           message: "\(f.displayName) está sendo alterada continuamente. A cópia será feita quando as alterações pararem ou, no máximo, a cada hora."))
+                                           message: "\(f.displayName) está sendo alterada continuamente e não será sincronizada enquanto isso. O Mirror confere a pasta a cada \(Self.minutes(env.churnLimits.checkInterval)) e a sincroniza quando as alterações pararem."))
             }
             churn[id] = monitor
         }
@@ -61,6 +61,26 @@ extension MirrorService {
         if let j = job, j.isAudit { j.yield.cancel(.superseded) }
         publishSoon()
         kick()
+    }
+
+    /// Why folders changing continuously are not being synced, and when they will be (1.6.2).
+    static func changingMessage(_ names: [String]) -> String {
+        switch names.count {
+        case 0, 1:
+            let who = names.first.map { "A pasta \($0) está" } ?? "Uma pasta está"
+            return "\(who) sendo alterada sem parar, por isso não está sendo sincronizada agora. Ela será sincronizada quando as alterações pararem."
+        default:
+            let list = names.dropLast().joined(separator: ", ") + " e " + names.last!
+            return "As pastas \(list) estão sendo alteradas sem parar, por isso não estão sendo sincronizadas agora. Elas serão sincronizadas quando as alterações pararem."
+        }
+    }
+
+    /// "30 minutos", "1 minuto", "45 segundos" (tests use short limits).
+    static func minutes(_ interval: TimeInterval) -> String {
+        let s = Int(interval.rounded())
+        if s < 60 { return s == 1 ? "1 segundo" : "\(s) segundos" }
+        let m = s / 60
+        return m == 1 ? "1 minuto" : "\(m) minutos"
     }
 
     static func clock(_ date: Date) -> String {
@@ -163,14 +183,20 @@ extension MirrorService {
         return rt.verified && rt.held == nil && rt.sourceProblem == nil && churn[f.id]?.isChurning != true
     }
 
-    /// Ends the continuous-change state of folders whose changes have stopped (their queued work then runs).
+    /// Checks the folders changing continuously whose check is due: a quiet one leaves the state (its queued work
+    /// then runs); one still changing waits for the next check, with nothing done.
     private func refreshChurn(now: Date) {
         for (id, var monitor) in churn {
             guard let f = config.folders.first(where: { $0.id == id }) else { churn[id] = nil; continue }
-            if monitor.refresh(now: now) == .ended {
+            switch monitor.refresh(now: now) {
+            case .ended:
                 store.tech(.info, "churn", "\(f.displayName): changes stopped")
                 store.record(ActivityEntry(kind: .info, result: .info, folderID: f.id, folderName: f.displayName,
                                            message: "As alterações em \(f.displayName) pararam. A pasta será sincronizada agora."))
+            case .postponed:
+                store.tech(.info, "churn", "\(f.displayName): still changing at the check; next check at \(monitor.nextCheck.map(Self.clock) ?? "?")")
+            case .started, nil:
+                break
             }
             churn[id] = monitor
         }
@@ -203,7 +229,6 @@ extension MirrorService {
         let token = CancellationToken()
         var rt = runtime[f.id] ?? FolderRuntime()
         manualSync.remove(f.id)
-        churn[f.id]?.checked(at: Date())
         // Only what this job covers leaves the queue. A retry job must not swallow changes that are still in
         // their quiet period elsewhere in the folder (they were lost until the next event or hourly pass).
         rt.dirty = full ? [] : Self.remainingDirty(rt.dirty, after: scopes)
