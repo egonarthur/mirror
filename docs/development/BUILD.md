@@ -16,7 +16,9 @@ A versão fica em `scripts/build-app.sh` (`VERSION=`) e vai para `CFBundleShortV
 DMG é sempre a versão **lida do bundle compilado**.
 
 `build-app.sh` compila, monta o bundle (`Info.plist`, ícone gerado por `scripts/make-icon.swift`) e o
-assina com *hardened runtime*.
+assina com *hardened runtime*. A arte original fica em `sources/mirror/resources/AppIcon.png`.
+O gerador trata a margem preta como transparente e preserva as sombras internas. O app empacotado
+e o instalador usam o mesmo `AppIcon.icns`. O SwiftPM usa o PNG diretamente durante o desenvolvimento.
 
 `make-dmg.sh` faz, nesta ordem:
 1. Recompila se `build/Mirror.app` faltar ou se algum arquivo de `sources/`, `Package.swift` ou dos scripts

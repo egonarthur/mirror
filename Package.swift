@@ -22,7 +22,8 @@ let package = Package(
             name: "Mirror",
             dependencies: ["MirrorCore", "MirrorPresentation"],
             path: "sources/mirror",
-            exclude: ["resources/Info.plist"]
+            exclude: ["resources/Info.plist"],
+            resources: [.copy("resources/AppIcon.png")]
         ),
         .testTarget(name: "MirrorPresentationTests", dependencies: ["MirrorPresentation", "MirrorCore"], path: "tests/mirror-presentation-tests"),
         .testTarget(

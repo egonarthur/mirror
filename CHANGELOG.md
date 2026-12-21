@@ -2,6 +2,10 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.9 — 2026-12-21 (logotipo)
+
+- O Dock, a tela inicial, o menu, os Ajustes e o instalador usam o novo logotipo metálico sobre fundo escuro.
+
 ## 1.6.8 — 2026-12-21 (ícones de origem e destino)
 
 - A Visão geral mostra o Mac com as diagonais da marca na tela e o dispositivo externo como

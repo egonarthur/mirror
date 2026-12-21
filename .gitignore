@@ -43,3 +43,6 @@ mirror-state*
 docs/reports/interface-*/
 *.png
 *.jpg
+
+# Original artwork used by the app and icon generator
+!sources/mirror/resources/AppIcon.png

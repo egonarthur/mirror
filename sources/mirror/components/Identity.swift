@@ -195,65 +195,28 @@ private struct HardwareIcon: View {
 
 // MARK: - Logo mark
 
-/// The Mirror mark: two crossing bands over a horizontal bow.
-/// Geometry shared with scripts/make-icon.swift (1000 × 770 design space).
-enum MarkGeometry {
-    static let size = CGSize(width: 1000, height: 770)
-    static let bands: [[CGPoint]] = [
-        [CGPoint(x: 195, y: 77.5), CGPoint(x: 805, y: 497.5), CGPoint(x: 805, y: 692.5), CGPoint(x: 195, y: 272.5)],
-        [CGPoint(x: 805, y: 77.5), CGPoint(x: 805, y: 272.5), CGPoint(x: 195, y: 692.5), CGPoint(x: 195, y: 497.5)],
-    ]
-    static let bows: [[CGPoint]] = [
-        [CGPoint(x: 70, y: 235), CGPoint(x: 550, y: 385), CGPoint(x: 70, y: 535)],
-        [CGPoint(x: 930, y: 235), CGPoint(x: 930, y: 535), CGPoint(x: 450, y: 385)],
-    ]
-
-    /// Polygon with rounded corners, in a rect that keeps the design's aspect ratio.
-    static func path(_ points: [CGPoint], radius: CGFloat, in rect: CGRect) -> Path {
-        let k = min(rect.width / size.width, rect.height / size.height)
-        let ox = rect.midX - size.width * k / 2, oy = rect.midY - size.height * k / 2
-        let pts = points.map { CGPoint(x: ox + $0.x * k, y: oy + $0.y * k) }
-        var path = Path()
-        let n = pts.count
-        let start = CGPoint(x: (pts[n - 1].x + pts[0].x) / 2, y: (pts[n - 1].y + pts[0].y) / 2)
-        path.move(to: start)
-        for i in 0..<n {
-            path.addArc(tangent1End: pts[i], tangent2End: pts[(i + 1) % n], radius: radius * k)
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
-private struct MarkShape: Shape {
-    var polygons: [[CGPoint]]
-    var radius: CGFloat
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        for poly in polygons { p.addPath(MarkGeometry.path(poly, radius: radius, in: rect)) }
-        return p
-    }
-}
-
 struct MirrorMark: View {
     var height: CGFloat = 22
 
     var body: some View {
-        let width = height * MarkGeometry.size.width / MarkGeometry.size.height
-        let ink = MirrorPalette.text
-        ZStack {
-            MarkShape(polygons: MarkGeometry.bows, radius: 26).fill(ink.opacity(0.42))
-            MarkShape(polygons: MarkGeometry.bands, radius: 30).fill(ink.opacity(0.82))
-            MarkShape(polygons: [MarkGeometry.bands[0]], radius: 30)
-                .fill(ink)
-                .clipShape(MarkShape(polygons: [MarkGeometry.bands[1]], radius: 30))
-        }
-        .frame(width: width, height: height)
-        .accessibilityHidden(true)
+        artwork
+            .frame(width: height, height: height)
+            .accessibilityHidden(true)
+    }
+
+    private var artwork: some View {
+        #if DEBUG
+        // SwiftPM runs without the packaged .icns file.
+        Image(nsImage: Bundle.module.image(forResource: "AppIcon.png")!)
+            .resizable()
+            .clipShape(RoundedRectangle(cornerRadius: height * 0.22, style: .continuous)
+                .inset(by: height * 0.06))
+        #else
+        Image(nsImage: NSApplication.shared.applicationIconImage).resizable()
+        #endif
     }
 }
 
-/// Mark and wordmark, as in the logo.
 struct MirrorLogo: View {
     var height: CGFloat = 22
     var body: some View {
