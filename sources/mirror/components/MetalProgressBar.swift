@@ -21,7 +21,7 @@ struct MetalProgressBar: View {
                         }
                         .overlay { if active && !reduceMotion { Sweep().clipShape(RoundedRectangle(cornerRadius: 3)) } }
                         .clipShape(RoundedRectangle(cornerRadius: 3))
-                        .animation(.easeOut(duration: 0.6), value: fraction)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: fraction)
                 } else if active {
                     Indeterminate(width: w, reduceMotion: reduceMotion)
                 }

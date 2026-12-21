@@ -265,6 +265,8 @@ enum ScreenRenderer {
         full.folders = full.folders.map { var f = $0; f.status = .pending; return f }
         full.spaceExhausted = true; full.overall = .attention; full.message = "O dispositivo está sem espaço disponível."
         full.device?.storage = StorageSummary(capacity: 128_000_000_000, free: 1_000_000, managedEstimate: 90_000_000_000, otherEstimate: 37_999_000_000, sourcesBytes: 140_000_000_000, pendingEstimate: 50_000_000_000)
+        var longFile = syncing
+        longFile.progress?.currentItem = String(repeating: "Apresentação de projetos — ", count: 8) + "final.key"
         var firstCopy = syncing
         firstCopy.overall = .initialCopy; firstCopy.message = "Copiando os arquivos pela primeira vez."
         firstCopy.lastSuccessfulSync = nil; firstCopy.syncedFileCount = 0
@@ -317,7 +319,8 @@ enum ScreenRenderer {
                                                   otherEstimate: 3_500_000_000, sourcesBytes: 77_100_000_000, pendingEstimate: 0)
         return [("setup-connected", connectedSetup, .overview), ("service-unresponsive", unresponsive, .overview), ("devices-unselected", unselected, .devices), ("devices-empty", empty, .devices), ("source-added", sourceAdded, .overview), ("source-added-folders", sourceAdded, .folders), ("initial-disconnected", initialDisconnected, .overview), ("initial-copy", firstCopy, .overview), ("waiting-file", waitingFile, .overview), ("partial", partial, .folders),
                 ("reconnected", preparing, .overview), ("folders-empty", noFolders, .folders), ("activity-empty", synced, .activity), ("attention", attention, .overview), ("multiple-devices", multiple, .devices), ("first-use", empty, .overview), ("no-folders", noFolders, .overview), ("paused", paused, .overview),
-                ("ejected", ejected, .devices), ("long-names", longNames, .folders), ("no-space", full, .overview), ("overview-syncing", syncing, .overview), ("overview-synced", synced, .overview), ("overview-waiting", waiting, .overview),
+                ("ejected", ejected, .devices), ("long-names", longNames, .folders), ("no-space", full, .overview), ("overview-syncing", syncing, .overview),
+                ("overview-long-file", longFile, .overview), ("overview-synced", synced, .overview), ("overview-waiting", waiting, .overview),
                 ("devices", syncing, .devices), ("devices-wasteful-format", wasteful, .devices), ("changing-other-syncing", changingOther, .overview), ("changing-only", changingOnly, .overview), ("changing-folders", changingOnly, .folders), ("folders", syncing, .folders), ("activity", synced, .activity), ("settings", synced, .settings)]
     }
 }

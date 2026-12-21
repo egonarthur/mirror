@@ -125,10 +125,6 @@ private struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MirrorMark(height: 15)
-                .padding(.horizontal, 9)
-                .padding(.bottom, 13)
-            Hairline().padding(.horizontal, -10).padding(.bottom, 8)
             group("Monitoramento", AppSection.allCases.filter { !$0.isSystem })
             group("Sistema", AppSection.allCases.filter(\.isSystem))
             Spacer(minLength: 12)

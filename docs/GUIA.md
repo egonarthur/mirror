@@ -1,7 +1,7 @@
 # Guia do Mirror — instalação e uso
 
 Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
-Válido para a versão 1.6.3.
+Válido para a versão 1.6.4.
 
 O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
 é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.
@@ -121,6 +121,9 @@ ativado no Mac, as animações param.
     fim, então a barra mostra atividade em vez de um percentual, e a segunda medida é o progresso do
     **arquivo atual**;
   - com tudo em dia, **100%** e a quantidade de arquivos. Com o dispositivo ausente, **—**.
+
+  Durante a cópia, o nome do arquivo aparece sob a barra de progresso. Nomes longos são
+  abreviados no meio para preservar a extensão. Passe o ponteiro sobre o nome para vê-lo inteiro.
 
   Sem cópia em andamento aparecem **Última sincronização** e **Alterações na fila**. O que precisa da
   sua decisão (exclusões em grande quantidade, pasta substituída, autorização) aparece como aviso, com o

@@ -92,8 +92,9 @@ struct Hairline: View {
 // MARK: - Motion
 
 enum Motion {
+    static let progressInterval: TimeInterval = 1.0 / 60
+    static let counter = Animation.easeOut(duration: 0.3)
     /// Hover and small state changes.
-    static let progressInterval: TimeInterval = 1.0 / 30
     static let hover = Animation.easeOut(duration: 0.18)
     /// Expanding and collapsing, moving the selection: a soft spring without bounce.
     static let expand = Animation.spring(response: 0.5, dampingFraction: 0.92)

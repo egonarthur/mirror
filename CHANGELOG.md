@@ -2,6 +2,14 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.4 — 2026-12-21 (movimento na Visão geral)
+
+- O contador de arquivos e o percentual voltaram a mudar suavemente. A velocidade e os demais
+  indicadores acompanham a transição. O Mirror respeita a preferência Reduzir Movimento do Mac.
+- O nome do arquivo muda com uma transição breve, sem deslocar os ícones ou as margens.
+  A animação da barra de progresso pode chegar a 60 quadros por segundo enquanto há atividade.
+- A barra lateral começa diretamente pelo grupo Monitoramento, sem o símbolo acima das abas.
+
 ## 1.6.3 — 2026-12-21 (desempenho e visão geral)
 
 [Relatório de refatoração, medições e testes](docs/development/REFATORACAO-2026-12-21.md)

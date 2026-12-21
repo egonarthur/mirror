@@ -5,6 +5,7 @@ import MirrorCore
 // MARK: - Central panel
 
 struct HeroPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -66,7 +67,8 @@ struct HeroPanel: View {
             FlowEnd(glyph: .mac, glyphSize: compact ? 46 : 64, title: "Este Mac", caption: "Origem")
                 .frame(width: endWidth)
             MeterView(meter: meter, active: active, snapshot: snap, compact: compact)
-                .frame(minWidth: 230, maxWidth: .infinity)
+                // ViewThatFits must measure the available track, independent of the current file.
+                .frame(minWidth: 230, idealWidth: 300, maxWidth: .infinity)
             FlowEnd(glyph: .drive, glyphSize: compact ? 44 : 58, title: snap.device.map { $0.volume?.name ?? $0.name } ?? "Dispositivo",
                     caption: snap.device == nil ? "A escolher" : connected ? "Destino" : snap.deviceEjected ? "Ejetado" : "Desconectado")
                 .frame(width: endWidth)
@@ -100,7 +102,8 @@ struct HeroPanel: View {
                             Text(pair.0).font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
                             Text(pair.1).font(.system(size: 18, weight: .medium)).tracking(-0.5).monospacedDigit()
                                 .lineLimit(1).minimumScaleFactor(0.7)
-                                .contentTransition(.numericText())
+                                .contentTransition(reduceMotion ? .identity : .numericText())
+                                .animation(reduceMotion ? nil : Motion.counter, value: pair.1)
                         }
                         Spacer(minLength: 0)
                     }
@@ -141,6 +144,7 @@ private struct MeterView: View {
     var active: Bool
     var snapshot: StatusSnapshot
     var compact: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let parts = content
@@ -153,7 +157,7 @@ private struct MeterView: View {
                 }
                 .foregroundStyle(MirrorPalette.muted)
             } else {
-                figure(parts.value, unit: parts.unit)
+                figure(parts.value, unit: parts.unit, number: parts.number)
                 HStack(spacing: 5) {
                     MetalProgressBar(fraction: meter.fraction, height: 7, active: active)
                     MirrorGlyph(.arrow, size: 15)
@@ -168,28 +172,36 @@ private struct MeterView: View {
         .accessibilityValue(meter == .unknown ? Presentation.heroTitle(snapshot) : "\(parts.value) \(parts.unit). \(parts.leading). \(parts.trailing)")
     }
 
-    private func figure(_ value: String, unit: String) -> some View {
+    private func figure(_ value: String, unit: String, number: Double) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(value)
                 .font(.system(size: compact ? 38 : 46, weight: .regular)).tracking(-2.7)
                 .monospacedDigit()
-                .contentTransition(.numericText(value: meter.fraction ?? 0))
+                .contentTransition(reduceMotion ? .identity : .numericText(value: number))
             if !unit.isEmpty {
                 Text(unit).font(.system(size: unit == "%" ? 24 : 18)).tracking(-0.7)
                     .foregroundStyle(MirrorPalette.muted)
             }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .animation(reduceMotion ? nil : Motion.counter, value: number)
         .padding(.bottom, 14)
     }
 
     @ViewBuilder private func captions(_ leading: String, _ trailing: String) -> some View {
         if !leading.isEmpty || !trailing.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(leading)
-                if !trailing.isEmpty {
-                    Spacer(minLength: 6)
-                    Text(trailing).truncationMode(.middle).help(trailing)
-                }
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .animation(reduceMotion ? nil : Motion.counter, value: leading)
+                    .layoutPriority(1)
+                Text(trailing)
+                    .truncationMode(.middle)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : Motion.hover, value: trailing)
+                    .help(trailing)
             }
             .lineLimit(1)
             .font(.system(size: 11).monospacedDigit())
@@ -198,21 +210,21 @@ private struct MeterView: View {
         }
     }
 
-    private var content: (value: String, unit: String, leading: String, trailing: String) {
+    private var content: (number: Double, value: String, unit: String, leading: String, trailing: String) {
         let p = snapshot.progress
         let item = p?.currentItem.map { ($0 as NSString).lastPathComponent }
         switch meter {
         case .firstCopy(let copied, let total):
             let pct = Int((Double(copied) / Double(max(1, total)) * 100).rounded(.down))
-            return ("\(pct)", "%", "\(Fmt.bytes(copied)) / \(Fmt.bytes(total))", item ?? p?.folderName ?? "Primeira cópia")
+            return (Double(pct), "\(pct)", "%", "\(Fmt.bytes(copied)) / \(Fmt.bytes(total))", item ?? p?.folderName ?? "Primeira cópia")
         case .transfer(let items, let bytes):
-            return (Fmt.count(items), items == 1 ? "arquivo" : "arquivos", "\(Fmt.bytes(bytes)) nesta etapa",
+            return (Double(items), Fmt.count(items), items == 1 ? "arquivo" : "arquivos", "\(Fmt.bytes(bytes)) nesta etapa",
                     item ?? phase(p) ?? "")
         case .complete(let files):
             let managed = snapshot.device?.storage?.managedEstimate
-            return ("100", "%", files == 1 ? "1 arquivo espelhado" : "\(Fmt.count(files)) arquivos espelhados", managed.map { "≈ \(Fmt.bytes($0)) no dispositivo" } ?? "")
+            return (100, "100", "%", files == 1 ? "1 arquivo espelhado" : "\(Fmt.count(files)) arquivos espelhados", managed.map { "≈ \(Fmt.bytes($0)) no dispositivo" } ?? "")
         case .unknown:
-            return ("", "", "", "")
+            return (0, "", "", "", "")
         }
     }
 
