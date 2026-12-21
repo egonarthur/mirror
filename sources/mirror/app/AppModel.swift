@@ -44,6 +44,11 @@ enum AppSection: String, CaseIterable, Identifiable {
 final class AppModel {
     var snapshot: StatusSnapshot = .empty
     var section: AppSection = .overview
+    var mainWindowVisible = true
+    @ObservationIgnored var scrollPositions: [AppSection: CGFloat] = [:]
+    @ObservationIgnored var activityAnchor: ActivityEntry.ID?
+    @ObservationIgnored var activitySelection: ActivityView.Selection?
+    @ObservationIgnored var revealFolder: UUID?
     var showDeviceSetup = false
     var choosingDevice = false
     var startupError: String?
@@ -192,7 +197,14 @@ final class AppModel {
 
     // MARK: Commands
 
-    func syncNow(_ id: UUID? = nil) { service?.syncNow(id) }
+    // Acknowledges a request only. The snapshot remains the authority for completion.
+    private(set) var syncRequest = 0
+    private(set) var syncTarget: UUID?
+    func syncNow(_ id: UUID? = nil) {
+        syncTarget = id
+        syncRequest &+= 1
+        service?.syncNow(id)
+    }
     func togglePause() { service?.setPaused(!snapshot.isPaused) }
     func setFolderPaused(_ id: UUID, _ paused: Bool) { service?.setFolderPaused(id, paused) }
     func removeFolder(_ id: UUID) { service?.removeFolder(id) }

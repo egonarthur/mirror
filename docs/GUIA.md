@@ -1,7 +1,7 @@
 # Guia do Mirror — instalação e uso
 
 Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
-Válido para a versão 1.6.4.
+Válido para a versão 1.6.5.
 
 O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
 é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.
@@ -106,13 +106,18 @@ Para revê-las: **Ajustes do Sistema › Privacidade e Segurança › Arquivos e
 ## 6. Conhecer a janela
 
 À esquerda ficam as abas: **Visão geral**, **Pastas** e **Dispositivo** (grupo Monitoramento),
-**Atividade** e **Ajustes** (grupo Sistema). No rodapé, o dispositivo e o espaço livre. O tema claro,
+**Atividade** e **Ajustes** (grupo Sistema). No rodapé, a barra fina indica o espaço usado no dispositivo e o texto indica o espaço livre. O tema claro,
 escuro ou automático fica em **Ajustes › Tema da interface**.
 
 O estado aparece pela forma do marcador e pela cor: ● verde quando concluído, ● cinza piscando enquanto
 trabalha, ○ vazado em pausa ou com o dispositivo ausente, ◆ amarelo quando algo precisa de você e
 ◆ vermelho para erros. A cor nunca é a única pista: o texto diz o mesmo. Com **Reduzir movimento**
-ativado no Mac, as animações param.
+ativado no Mac, os indicadores de atividade ficam estáticos.
+
+Ao voltar a uma aba, o Mirror tenta recuperar a posição de leitura durante a sessão. Para copiar
+um caminho completo, clique com o botão direito na origem ou no destino no resumo de uma pasta,
+na localização em **Dispositivo › Detalhes técnicos** ou no caminho nos detalhes de **Atividade**
+e escolha **Copiar caminho**. A confirmação aparece no próprio lugar por um instante.
 
 - **Visão geral:** o estado, a ação principal (pausar, retomar, sincronizar agora) e o caminho
   **Este Mac → dispositivo**. O número grande é:
@@ -124,6 +129,9 @@ ativado no Mac, as animações param.
 
   Durante a cópia, o nome do arquivo aparece sob a barra de progresso. Nomes longos são
   abreviados no meio para preservar a extensão. Passe o ponteiro sobre o nome para vê-lo inteiro.
+
+  O ícone de sincronização gira ao receber um pedido. O sinal de conclusão ao lado da barra
+  aparece somente quando todas as pastas estão sincronizadas.
 
   Sem cópia em andamento aparecem **Última sincronização** e **Alterações na fila**. O que precisa da
   sua decisão (exclusões em grande quantidade, pasta substituída, autorização) aparece como aviso, com o

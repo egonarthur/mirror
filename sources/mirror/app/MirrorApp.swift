@@ -46,6 +46,14 @@ struct MirrorApp: App {
 }
 
 struct RootView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var motionPaused: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains("--reduce-motion") { return true }
+        #endif
+        return reduceMotion || !model.mainWindowVisible
+    }
+
     var destinationPreview: SheetPreview? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -63,41 +71,48 @@ struct RootView: View {
                 ContentUnavailableView("Não foi possível iniciar", systemImage: "exclamationmark.triangle", description: Text(error))
             } else {
                 VStack(spacing: 0) {
-                Hairline()
-                HStack(spacing: 0) {
-                    Sidebar()
-                        .frame(width: WorkspaceLayout.sidebar)
-                    Hairline(vertical: true)
-                    ZStack {
-                        Group {
-                            if let request = model.addRequest, model.section == request.section {
-                                AddFoldersDestinationView(request: request, preview: destinationPreview)
-                            } else {
-                                switch model.section {
-                                case .overview: OverviewView()
-                                case .devices: DevicesView()
-                                case .folders: FoldersView()
-                                case .activity: ActivityView()
-                                case .settings: SettingsView()
+                    Hairline()
+                    HStack(spacing: 0) {
+                        Sidebar()
+                            .frame(width: WorkspaceLayout.sidebar)
+                        Hairline(vertical: true)
+                        ZStack {
+                            Group {
+                                if let request = model.addRequest, model.section == request.section {
+                                    AddFoldersDestinationView(request: request, preview: destinationPreview)
+                                } else {
+                                    switch model.section {
+                                    case .overview: OverviewView()
+                                    case .devices: DevicesView()
+                                    case .folders: FoldersView()
+                                    case .activity: ActivityView()
+                                    case .settings: SettingsView()
+                                    }
                                 }
                             }
+                            .id(pageKey)
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
                         }
-                        .id(pageKey)
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
+                        .animation(Motion.page, value: pageKey)
+                        .frame(maxWidth: WorkspaceLayout.width, maxHeight: .infinity, alignment: .top)
+                        .overlay(alignment: .leading) { Hairline(vertical: true) }
+                        .overlay(alignment: .trailing) { Hairline(vertical: true) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(MirrorPalette.canvas)
                     }
-                    .animation(Motion.page, value: pageKey)
-                    .frame(maxWidth: WorkspaceLayout.width, maxHeight: .infinity, alignment: .top)
-                    .overlay(alignment: .leading) { Hairline(vertical: true) }
-                    .overlay(alignment: .trailing) { Hairline(vertical: true) }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(MirrorPalette.canvas)
-                }
                 }
                 .tint(MirrorPalette.accent)
                 .accentColor(MirrorPalette.accent)
                 .foregroundStyle(MirrorPalette.text)
                 .toolbarBackground(MirrorPalette.sidebar, for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)
+            }
+        }
+        .environment(\.motionPaused, motionPaused)
+        .transaction { transaction in
+            if motionPaused {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
             }
         }
         .sheet(isPresented: $model.showDeviceSetup) { DeviceSetupView() }
@@ -130,6 +145,7 @@ private struct Sidebar: View {
             Spacer(minLength: 12)
             SidebarDevice()
         }
+        .animation(Motion.expand, value: model.section)
         .padding(.horizontal, 10)
         .padding(.top, 14)
         .padding(.bottom, 12)
@@ -167,14 +183,16 @@ private struct SidebarItem: View {
 
     var body: some View {
         let current = model.section == section
-        Button { withAnimation(Motion.expand) { model.section = section } } label: {
+        Button { model.section = section } label: {
             HStack(spacing: 9) {
-                MirrorGlyph(section.glyph, size: 16)
-                Text(section.title).font(.system(size: 12))
+                MirrorGlyph(section.glyph, size: IconSize.row)
+                    .scaleEffect(current ? 1 : 0.94)
+                Text(section.title).font(MirrorType.body)
                 Spacer(minLength: 4)
                 if badge > 0 {
                     Text("\(badge)").font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(Color.black.opacity(0.85))
+                        .contentTransition(.numericText(value: Double(badge)))
+                        .foregroundStyle(MirrorPalette.inverse)
                         .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 16)
                         .background(MirrorPalette.warning, in: Capsule())
                         .transition(.scale.combined(with: .opacity))
@@ -195,7 +213,6 @@ private struct SidebarItem: View {
                     }
                 }
             }
-            .offset(x: hover && !current ? 2 : 0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -218,12 +235,16 @@ private struct SidebarDevice: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 8) {
                         MirrorGlyph(.drive, size: 18).foregroundStyle(MirrorPalette.muted)
+                            .opacity(snap.device?.isConnected == true ? 1 : 0.55)
                         Text(snap.device.map { $0.volume?.name ?? $0.name } ?? "Nenhum dispositivo")
                             .font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
                         StatusDot(kind: snap.device?.isConnected == true ? (snap.device?.problem == nil ? .success : .attention) : .outlined)
                     }
                     Text(capacity(snap))
+                        .lineLimit(1).minimumScaleFactor(0.9)
+                        .contentTransition(.opacity)
+                        .animation(Motion.page, value: capacity(snap))
                         .font(.system(size: 10)).foregroundStyle(MirrorPalette.muted).monospacedDigit()
                         .padding(.leading, 26)
                 }
@@ -235,14 +256,30 @@ private struct SidebarDevice: View {
             .clipShape(RoundedRectangle(cornerRadius: 5))
             .padding(.horizontal, -6)
             .padding(.top, 6)
+            .animation(Motion.connection, value: snap.device?.isConnected)
             .help(snap.device == nil ? "Escolher o dispositivo" : "Abrir o dispositivo")
+            GeometryReader { geometry in
+                if let device = snap.device, device.isConnected, let volume = device.volume, volume.totalCapacity > 0 {
+                    let used = 1 - Double(volume.availableCapacity) / Double(volume.totalCapacity)
+                    Capsule().fill(MirrorPalette.track)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(MirrorPalette.muted.opacity(0.65))
+                                .frame(width: geometry.size.width * min(1, max(0, used)))
+                                .animation(Motion.connection, value: volume.availableCapacity)
+                        }
+                        .transition(.opacity)
+                }
+            }
+            .frame(height: 2)
+            .animation(Motion.connection, value: snap.device?.isConnected)
+            .accessibilityHidden(true)
             HStack {
                 Text("Local · Offline")
                 Spacer()
                 Text((Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String).map { "Versão \($0)" } ?? "")
             }
             .font(.system(size: 10)).foregroundStyle(MirrorPalette.dim)
-            .padding(.top, 15)
+            .padding(.top, 10)
         }
         .padding(.horizontal, 8)
     }

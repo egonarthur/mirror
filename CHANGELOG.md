@@ -2,6 +2,17 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.5 — 2026-12-21 (interações e navegação)
+
+- A Visão geral ajusta o ritmo do contador, reduz a cintilação dos nomes e troca a seta por um
+  sinal de conclusão quando todas as pastas estão sincronizadas.
+- A barra lateral mostra o espaço usado com uma linha fina. Conexão, pausa, retomada e mudanças
+  nas listas têm transições mais suaves. A posição de leitura é mantida em memória entre abas.
+- O botão de sincronização responde ao pedido imediatamente. Os ajustes confirmados e a ação
+  Copiar caminho dão retorno temporário no próprio controle.
+- Os indicadores contínuos da janela principal param quando ela está oculta ou quando a
+  preferência Reduzir Movimento está ativa.
+
 ## 1.6.4 — 2026-12-21 (movimento na Visão geral)
 
 - O contador de arquivos e o percentual voltaram a mudar suavemente. A velocidade e os demais

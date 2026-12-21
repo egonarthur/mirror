@@ -158,7 +158,8 @@ struct StorageBar: View {
                 .background(MirrorPalette.track)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
             }.frame(height: 7)
-            .animation(.easeOut(duration: 0.4), value: fractions.mirror)
+            .animation(Motion.connection, value: fractions.mirror)
+            .animation(Motion.connection, value: fractions.other)
             HStack(spacing: WorkspaceLayout.rowSpacing) {
                 legend(MirrorPalette.storageMirror, "Mirror · ≈ \(Fmt.bytes(storage.managedEstimate))")
                 legend(MirrorPalette.storageOther, "Outros · ≈ \(Fmt.bytes(storage.otherEstimate))")
@@ -199,5 +200,58 @@ enum Finder {
     static func openDiskUtility() {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.DiskUtility") else { NSSound.beep(); return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
+struct SyncRequestIcon: View {
+    @Environment(AppModel.self) private var model
+    var size: CGFloat
+    var folderID: UUID?
+    @State private var turns = 0
+
+    var body: some View {
+        MirrorGlyph(.refresh, size: size)
+            .rotationEffect(.degrees(360 * Double(turns)))
+            .animation(.easeInOut(duration: 0.44), value: turns)
+            .onChange(of: model.syncRequest) { _, _ in
+                if folderID == model.syncTarget { turns += 1 }
+            }
+    }
+}
+
+extension View {
+    @ViewBuilder func copyPath(_ path: String?) -> some View {
+        if let path { modifier(CopyPath(path: path)) } else { self }
+    }
+}
+
+/// Keep the full path out of the layout and only touch the pasteboard on request.
+private struct CopyPath: ViewModifier {
+    let path: String
+    @State private var receipt: UUID?
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                Button("Copiar caminho") {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    if pasteboard.setString(path, forType: .string) { receipt = UUID() }
+                    else { NSSound.beep() }
+                }
+            }
+            .opacity(receipt == nil ? 1 : 0)
+            .overlay(alignment: .leading) {
+                if receipt != nil {
+                    Label("Copiado", systemImage: "checkmark").font(MirrorType.caption)
+                        .foregroundStyle(MirrorPalette.success).allowsHitTesting(false)
+                }
+            }
+            .animation(Motion.hover, value: receipt)
+            .task(id: receipt) {
+                guard receipt != nil else { return }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                receipt = nil
+            }
     }
 }

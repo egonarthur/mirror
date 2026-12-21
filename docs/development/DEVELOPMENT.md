@@ -58,6 +58,8 @@ docs/              GUIA (usuário), architecture/ (como e por quê), development
 ## Ferramentas de depuração
 - `MIRROR_TRACE=1` (build debug): ecoa o log técnico no stderr.
 - `.build/debug/Mirror --render-screens <pasta> [dark]` (build debug): renderiza as telas com dados
-  de exemplo em PNG e sai. Não existe no build release.
+  de exemplo em PNG e sai. Use `--render-ux` para comparar as cinco abas em 860 × 560 e 1180 × 780.
+  Acrescente `--reduce-motion` para simular a suspensão dos efeitos sem alterar ajustes do Mac.
+  Esses recursos só existem na compilação de depuração.
 - Log técnico: Atividade › Exportar › Exportar log técnico; ou
   `sqlite3 ~/Library/Application\ Support/Mirror/mirror.sqlite "select * from techlog order by id desc limit 50"`.

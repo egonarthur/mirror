@@ -23,6 +23,23 @@ struct OverviewTests {
         return snap
     }
 
+    @Test("Transição do contador acompanha a frequência sem piscar nem atrasar")
+    func duration() {
+        #expect(Presentation.counterDuration(interval: 0.01) == 0.1)
+        #expect(Presentation.counterDuration(interval: 0.25) == 0.2)
+        #expect(Presentation.counterDuration(interval: 30) == 0.3)
+    }
+
+    @Test("A marca de conclusão exige confirmação, mesmo com estimativa de 100%")
+    func completion() {
+        #expect(!Presentation.Meter.firstCopy(copied: 100, total: 100).isComplete)
+        #expect(!Presentation.Meter.transfer(items: 100, bytes: 0).isComplete)
+        #expect(!Presentation.Meter.unknown.isComplete)
+        #expect(Presentation.meter(snapshot()).isComplete)
+        #expect(!Presentation.meter(snapshot(.paused)).isComplete)
+        #expect(!Presentation.meter(snapshot(.synced, connected: false)).isComplete)
+    }
+
     @Test("Percentual só quando o total é conhecido")
     func meter() {
         var snap = snapshot(.initialCopy)

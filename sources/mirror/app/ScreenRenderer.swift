@@ -12,6 +12,8 @@ enum ScreenRenderer {
         let dir = args[i + 1]
         do { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
         catch { fatalError("Diretório de capturas indisponível: \(error)") }
+        let uxSamples: Set<String> = ["overview-syncing", "overview-long-file", "overview-synced", "overview-waiting",
+                                      "initial-copy", "folders", "devices", "settings", "activity", "paused"]
         let dark = args.contains("dark")
         let requestedSample = args.firstIndex(of: "--sample").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -19,6 +21,7 @@ enum ScreenRenderer {
         let suffix = dark ? "-dark" : ""
         for (name, snap, section) in samples() {
             if let requestedSample, name != requestedSample { continue }
+            if args.contains("--render-ux") && !uxSamples.contains(name) { continue }
             if args.contains("--render-one") && name != "first-use" { continue }
             if args.contains("--render-benchmark") && !["overview-synced", "folders", "activity", "settings"].contains(name) { continue }
             let model = AppModel(fixedSnapshot: snap)
@@ -31,12 +34,14 @@ enum ScreenRenderer {
         if args.contains("--render-one") || args.contains("--render-benchmark") { exit(0) }
         for (name, snap, section) in samples() {
             if let requestedSample, name != requestedSample { continue }
+            if args.contains("--render-ux") && !uxSamples.contains(name) { continue }
             let model = AppModel(fixedSnapshot: snap)
             model.section = section
             model.serviceUnresponsive = name == "service-unresponsive"
             model.previewActivities = name == "activity-empty" ? [] : previewActivities(snapshot: snap)
             render(RootView().environment(model).frame(width: 860, height: 560), size: NSSize(width: 860, height: 560), to: "\(dir)/\(name)-compact\(suffix).png")
         }
+        if args.contains("--render-ux") { exit(0) }
         if let requestedSample {
             if ["first-use", "source-added", "initial-disconnected"].contains(requestedSample),
                let sample = samples().first(where: { $0.0 == requestedSample }) {

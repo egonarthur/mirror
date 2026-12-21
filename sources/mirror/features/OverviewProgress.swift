@@ -29,17 +29,18 @@ struct HeroPanel: View {
                 Spacer(minLength: 8)
                 if let action = Presentation.primaryAction(snap) { actionButton(action) }
             }
-            .padding(.top, 12)
+            .padding(.top, 4)
 
             ViewThatFits(in: .horizontal) {
                 flow(snap, meter: meter, active: active, endWidth: 106, gap: 24)
                 flow(snap, meter: meter, active: active, endWidth: 90, gap: 12)
             }
-            .padding(.top, 28).padding(.bottom, 26)
+            .padding(.top, 25).padding(.bottom, 23)
 
             metrics(snap, meter: meter, active: active)
         }
-        .animation(.easeOut(duration: 0.25), value: snap.overall)
+        .animation(Motion.connection, value: snap.overall)
+        .animation(Motion.connection, value: snap.isPaused)
     }
 
     @ViewBuilder private func actionButton(_ action: Presentation.PrimaryAction) -> some View {
@@ -51,7 +52,7 @@ struct HeroPanel: View {
             Button { model.togglePause() } label: { Label { Text("Retomar sincronização") } icon: { MirrorGlyph(.play, size: IconSize.inline) } }
                 .buttonStyle(MirrorButtonStyle(kind: .primary))
         case .syncNow:
-            Button { model.syncNow() } label: { Label { Text("Sincronizar agora") } icon: { MirrorGlyph(.refresh, size: IconSize.inline) } }
+            Button { model.syncNow() } label: { Label { Text("Sincronizar agora") } icon: { SyncRequestIcon(size: IconSize.inline) } }
                 .buttonStyle(MirrorButtonStyle())
                 .keyboardShortcut("r", modifiers: .command)
         case .showDevice:
@@ -73,6 +74,7 @@ struct HeroPanel: View {
                     caption: snap.device == nil ? "A escolher" : connected ? "Destino" : snap.deviceEjected ? "Ejetado" : "Desconectado")
                 .frame(width: endWidth)
                 .opacity(connected ? 1 : 0.45)
+                .animation(Motion.connection, value: connected)
         }
     }
 
@@ -105,6 +107,10 @@ struct HeroPanel: View {
                                 .contentTransition(reduceMotion ? .identity : .numericText())
                                 .animation(reduceMotion ? nil : Motion.counter, value: pair.1)
                         }
+                        .id(pair.0)
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(.easeOut(duration: 0.22).delay(meter.isComplete ? 0.26 : 0.14)),
+                            removal: .opacity.animation(.easeIn(duration: 0.13))))
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity)
@@ -114,6 +120,7 @@ struct HeroPanel: View {
             .padding(.top, 15).padding(.bottom, 17)
             Hairline()
         }
+        .animation(Motion.page, value: active)
         .accessibilityElement(children: .combine)
     }
 }
@@ -144,6 +151,8 @@ private struct MeterView: View {
     var active: Bool
     var snapshot: StatusSnapshot
     var compact: Bool
+    @State private var lastChange: TimeInterval?
+    @State private var duration = 0.3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -160,13 +169,23 @@ private struct MeterView: View {
                 figure(parts.value, unit: parts.unit, number: parts.number)
                 HStack(spacing: 5) {
                     MetalProgressBar(fraction: meter.fraction, height: 7, active: active)
-                    MirrorGlyph(.arrow, size: 15)
-                        .foregroundStyle(meter.fraction == 1 ? MirrorPalette.success : MirrorPalette.muted)
+                    ZStack {
+                        if meter.isComplete {
+                            MirrorGlyph(.check, size: 15).foregroundStyle(MirrorPalette.success)
+                                .transition(.opacity.combined(with: .scale(scale: 0.78)))
+                        } else {
+                            MirrorGlyph(.arrow, size: 15).foregroundStyle(MirrorPalette.muted)
+                        }
+                    }
+                    .frame(width: 15, height: 15)
+                    .animation(meter.isComplete ? Motion.page.delay(0.28) : Motion.hover, value: meter.isComplete)
                 }
             }
             captions(parts.leading, parts.trailing)
         }
+        .frame(minHeight: compact ? 98 : 108)
         .padding(.bottom, 8)
+        .animation(Motion.connection, value: meter == .unknown)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Do Mac para o dispositivo")
         .accessibilityValue(meter == .unknown ? Presentation.heroTitle(snapshot) : "\(parts.value) \(parts.unit). \(parts.leading). \(parts.trailing)")
@@ -185,7 +204,12 @@ private struct MeterView: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
-        .animation(reduceMotion ? nil : Motion.counter, value: number)
+        .animation(reduceMotion ? nil : .easeOut(duration: meter.isComplete ? 0.42 : duration), value: number)
+        .onChange(of: number) { _, _ in
+            let now = ProcessInfo.processInfo.systemUptime
+            if let lastChange { duration = Presentation.counterDuration(interval: now - lastChange) }
+            lastChange = now
+        }
         .padding(.bottom, 14)
     }
 
@@ -196,12 +220,10 @@ private struct MeterView: View {
                     .contentTransition(reduceMotion ? .identity : .numericText())
                     .animation(reduceMotion ? nil : Motion.counter, value: leading)
                     .layoutPriority(1)
-                Text(trailing)
+                FileCaption(text: trailing)
                     .truncationMode(.middle)
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : Motion.hover, value: trailing)
-                    .help(trailing)
+                    .id(meter.isComplete)
             }
             .lineLimit(1)
             .font(.system(size: 11).monospacedDigit())
@@ -239,5 +261,29 @@ private struct MeterView: View {
         case .auditing: return "Conferindo a integridade" + folder
         case .idle: return "Preparando" + folder
         }
+    }
+}
+
+/// Coalesce rapid changes without starving the last name in a burst.
+private struct FileCaption: View {
+    let text: String
+    @State private var displayed: String?
+    @State private var nextUpdate = ContinuousClock.now
+    @Environment(\.motionPaused) private var paused
+
+    var body: some View {
+        Text(displayed ?? text)
+            .contentTransition(.opacity)
+            .animation(paused ? nil : .easeOut(duration: 0.14), value: displayed)
+            .help(displayed ?? text)
+            .task(id: text) {
+                if !paused && nextUpdate > .now {
+                    do { try await Task.sleep(until: nextUpdate, clock: .continuous) }
+                    catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                displayed = text
+                nextUpdate = .now + .milliseconds(210)
+            }
     }
 }

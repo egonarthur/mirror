@@ -40,26 +40,23 @@ struct FoldersView: View {
             if folders.isEmpty {
                 emptyState
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Card(title: "Pastas monitoradas") {
-                                Text(folders.count == 1 ? "1 pasta" : "\(folders.count) pastas")
-                            } content: {
-                                ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
-                                    if index > 0 { CardDivider() }
-                                    folderItem(folder)
-                                }
+                PageScroll(section: .folders) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Card(title: "Pastas monitoradas") {
+                            Text(folders.count == 1 ? "1 pasta" : "\(folders.count) pastas")
+                        } content: {
+                            ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
+                                if index > 0 { CardDivider() }
+                                folderItem(folder).transition(.opacity.combined(with: .offset(y: -4)))
                             }
-                            Text("Clique em uma pasta para ver o resumo e as ações.")
-                                .font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
-                                .padding(.horizontal, 2)
                         }
-                        .padding(.horizontal, WorkspaceLayout.inset)
-                        .padding(.bottom, WorkspaceLayout.inset)
+                        .animation(Motion.expand, value: folders.map(\.id))
+                        Text("Clique em uma pasta para ver o resumo e as ações.")
+                            .font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
+                            .padding(.horizontal, 2)
                     }
-                    // Opened from elsewhere (a notice's "Ver pasta"): bring that folder into view once.
-                    .onAppear { if let id = expandedID { proxy.scrollTo(id, anchor: .center) } }
+                    .padding(.horizontal, WorkspaceLayout.inset)
+                    .padding(.bottom, WorkspaceLayout.inset)
                 }
             }
         }
@@ -137,6 +134,7 @@ private struct FolderListRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 FolderStatusBadge(status: folder.status, title: model.snapshot.device == nil && folder.status == .waitingDevice ? "Defina o destino" : nil)
+                    .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(hover || expanded ? MirrorPalette.text : MirrorPalette.dim)
@@ -194,7 +192,7 @@ private struct FolderSummary: View {
             if let first = device?.storage?.firstCopies[folder.id] {
                 VStack(alignment: .leading, spacing: 5) {
                     MetalProgressBar(fraction: Double(first.copied) / Double(max(1, first.total)), height: 6,
-                                     active: model.snapshot.progress?.folderName == folder.name)
+                                     active: !model.snapshot.isPaused && !folder.isPaused && model.snapshot.progress?.folderName == folder.name)
                     Text("Primeira cópia: \(Fmt.bytes(first.copied)) de \(Fmt.bytes(first.total))")
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(MirrorPalette.muted)
                 }
@@ -211,7 +209,7 @@ private struct FolderSummary: View {
                         .buttonStyle(MirrorButtonStyle(kind: .primary, compact: true))
                         .disabled(device?.isConnected != true)
                 } else {
-                    Button { model.syncNow(folder.id) } label: { Label { Text("Sincronizar") } icon: { MirrorGlyph(.refresh, size: 12) } }
+                    Button { model.syncNow(folder.id) } label: { Label { Text("Sincronizar") } icon: { SyncRequestIcon(size: 12, folderID: folder.id) } }
                         .disabled(folder.isPaused || model.snapshot.isPaused || device?.isConnected != true)
                     Button { model.changingDestination = folder } label: { Label { Text("Alterar destino") } icon: { MirrorGlyph(.folder, size: 12) } }
                         .disabled(device?.isConnected != true)
@@ -250,6 +248,7 @@ private struct FolderSummary: View {
                 .lineLimit(1).truncationMode(.middle)
                 .textSelection(.enabled)
                 .help(help ?? value)
+                .copyPath(help)
         }
     }
 }

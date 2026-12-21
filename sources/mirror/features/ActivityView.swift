@@ -12,6 +12,7 @@ struct ActivityView: View {
     @State private var kindFilter: KindFilter = .all
     @State private var resultFilter: ResultFilter = .all
     @State private var loading = false
+    @State private var restored = false
     @State private var showDetail = false
     @State private var showFilters = false
     @State private var requestID = UUID()
@@ -59,7 +60,7 @@ struct ActivityView: View {
     }
 
     /// A rolling period changes its start date on every query. Keep the task identity stable.
-    private struct Selection: Hashable {
+    struct Selection: Hashable {
         let period: Period
         let folder: UUID?
         let query: String
@@ -94,7 +95,22 @@ struct ActivityView: View {
             Hairline()
             filterBar
             Hairline()
-            list.frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { viewport in
+                ScrollViewReader { proxy in
+                    list.onChange(of: entries.isEmpty) { _, empty in
+                        guard !empty, !restored else { return }
+                        restored = true
+                        if let id = model.activityAnchor, model.activitySelection == criteria,
+                           entries.contains(where: { $0.id == id }) {
+                            // Leave the 28 pt pinned day header above the restored row.
+                            let y = min(1, 28 / max(1, viewport.size.height - 45))
+                            proxy.scrollTo(id, anchor: UnitPoint(x: 0, y: y))
+                        } else {
+                            model.activityAnchor = nil
+                        }
+                    }
+                }
+            }
             if selection != nil {
                 Hairline()
                 HStack {
@@ -114,6 +130,7 @@ struct ActivityView: View {
             .background(MirrorPalette.canvas)
             .tint(MirrorPalette.accent)
         }
+        .onChange(of: criteria) { _, _ in model.activityAnchor = nil }
         .task(id: criteria) {
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
             if !Task.isCancelled { reload() }
@@ -122,7 +139,7 @@ struct ActivityView: View {
             // Live refresh while visible on screen (not while the window is minimized, hidden or covered).
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                if !Task.isCancelled && model.interfaceVisible && !loading { reload() }
+                if !Task.isCancelled && model.mainWindowVisible && !loading { reload() }
             }
         }
     }
@@ -169,7 +186,12 @@ struct ActivityView: View {
             ForEach(groups.keys.sorted(by: >), id: \.self) { day in
                 Section {
                     ForEach(groups[day]!) { e in
-                        ActivityRow(entry: e).tag(e.id)
+                        ActivityRow(entry: e).tag(e.id).id(e.id)
+                            .background(ActivityAnchor {
+                                guard restored else { return }
+                                model.activityAnchor = e.id
+                                model.activitySelection = criteria
+                            })
                             .listRowInsets(WorkspaceLayout.rowInsets)
                             .listRowSeparator(.visible)
                             .listRowSeparatorTint(MirrorPalette.line)
@@ -181,6 +203,8 @@ struct ActivityView: View {
                         .font(.system(size: 10)).tracking(0.6)
                         .foregroundStyle(MirrorPalette.dim)
                         .padding(.leading, WorkspaceLayout.inset - 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(MirrorPalette.canvas.padding(.vertical, -8))
                 }
             }
         }
@@ -245,7 +269,7 @@ struct ActivityView: View {
     private func pathBlock(_ title: String, _ path: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(path).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(path).font(.caption.monospaced()).textSelection(.enabled).copyPath(path).fixedSize(horizontal: false, vertical: true)
             Button("Mostrar no Finder") { Finder.reveal(path) }.buttonStyle(.link).font(.caption)
         }
     }
@@ -265,7 +289,13 @@ struct ActivityView: View {
             await MainActor.run {
                 guard requestID == token, criteria == requested else { return }
                 if selection != nil && !rows.contains(where: { $0.id == selection }) { selection = nil }
-                if rows != entries { entries = rows }
+                if rows != entries {
+                    // Avoid animating a filter replacement or thousands of changed rows.
+                    if !entries.isEmpty, !rows.isEmpty, rows.count < 200,
+                       abs(rows.count - entries.count) <= 8, rows.last?.id == entries.last?.id {
+                        withAnimation(Motion.page) { entries = rows }
+                    } else { entries = rows }
+                }
                 loading = false
             }
         }
@@ -355,6 +385,37 @@ private struct ActivityRow: View {
         case .deletionConfirmed: return "checkmark.shield"
         case .integrity: return "checkmark.shield"
         case .info: return "info.circle"
+        }
+    }
+}
+
+/// Native List reuses cells in a clip view. SwiftUI geometry can remain unchanged during scrolling.
+private struct ActivityAnchor: NSViewRepresentable {
+    let record: () -> Void
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ view: Marker, context: Context) { view.record = record }
+
+    final class Marker: NSView {
+        var record: (() -> Void)?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+            guard window != nil, let clip = enclosingScrollView?.contentView else { return }
+            clip.postsBoundsChangedNotifications = true
+            // A large jump creates the top cell after the clip notification. Wait for its frame.
+            DispatchQueue.main.async { [weak self] in self?.scrolled() }
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
+                                                   name: NSView.boundsDidChangeNotification, object: clip)
+        }
+
+        @objc private func scrolled() {
+            guard let clip = enclosingScrollView?.contentView else { return }
+            let rect = convert(bounds, to: clip)
+            let line = clip.bounds.minY + 44
+            if rect.minY <= line && rect.maxY > line { record?() }
         }
     }
 }

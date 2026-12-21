@@ -91,7 +91,20 @@ struct Hairline: View {
 
 // MARK: - Motion
 
+private enum MotionPausedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var motionPaused: Bool {
+        get { self[MotionPausedKey.self] }
+        set { self[MotionPausedKey.self] = newValue }
+    }
+}
+
 enum Motion {
+    static let connection = Animation.easeInOut(duration: 0.32)
+    static let finish = Animation.easeInOut(duration: 0.48)
     static let progressInterval: TimeInterval = 1.0 / 60
     static let counter = Animation.easeOut(duration: 0.3)
     /// Hover and small state changes.
@@ -123,6 +136,7 @@ extension View {
 struct PageHeader<Trailing: View>: View {
     var title: String
     var subtitle: String? = nil
+    var reserveSubtitle = false
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -130,8 +144,11 @@ struct PageHeader<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(MirrorType.title).tracking(-0.85)
                     .accessibilityAddTraits(.isHeader)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(MirrorType.body).foregroundStyle(MirrorPalette.muted)
+                if reserveSubtitle || subtitle?.isEmpty == false {
+                    Text(subtitle ?? " ").font(MirrorType.body).foregroundStyle(MirrorPalette.muted)
+                        .contentTransition(.opacity)
+                        .animation(Motion.page, value: subtitle)
+                        .accessibilityHidden(subtitle == nil)
                 }
             }
             Spacer(minLength: 8)
@@ -143,8 +160,8 @@ struct PageHeader<Trailing: View>: View {
 }
 
 extension PageHeader where Trailing == EmptyView {
-    init(title: String, subtitle: String? = nil) {
-        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    init(title: String, subtitle: String? = nil, reserveSubtitle: Bool = false) {
+        self.init(title: title, subtitle: subtitle, reserveSubtitle: reserveSubtitle) { EmptyView() }
     }
 }
 
@@ -268,6 +285,7 @@ extension CardRow where Control == EmptyView {
 struct Collapsible<Content: View>: View {
     var expanded: Bool
     @ViewBuilder var content: Content
+    @Environment(\.motionPaused) private var paused
     @State private var height: CGFloat = 0
 
     var body: some View {
@@ -278,6 +296,7 @@ struct Collapsible<Content: View>: View {
             .offset(y: expanded ? 0 : -8)
             .frame(height: expanded ? height : 0, alignment: .top)
             .clipped()
+            .environment(\.motionPaused, paused || !expanded)
             .allowsHitTesting(expanded)
             .accessibilityHidden(!expanded)
     }
@@ -316,11 +335,11 @@ struct MirrorButtonStyle: ButtonStyle {
                 .overlay(RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(primary ? Color.clear : hover ? (destructive ? MirrorPalette.danger.opacity(0.6) : MirrorPalette.muted.opacity(0.7)) : MirrorPalette.line))
                 .shadow(color: .black.opacity(hover && enabled ? 0.10 : 0), radius: 6, y: 2)
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .scaleEffect(configuration.isPressed ? 0.975 : 1)
                 .opacity(enabled ? 1 : 0.45)
                 .contentShape(RoundedRectangle(cornerRadius: 6))
                 .onHover { inside in withAnimation(Motion.hover) { hover = enabled && inside } }
-                .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
+                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: configuration.isPressed)
         }
     }
 }
@@ -347,6 +366,7 @@ struct ArrowLinkStyle: ButtonStyle {
             .font(MirrorType.body)
             .foregroundStyle(hover ? MirrorPalette.text : MirrorPalette.text.opacity(0.85))
             .opacity(configuration.isPressed ? 0.6 : 1)
+            .animation(Motion.hover, value: configuration.isPressed)
             .contentShape(Rectangle())
             .onHover { inside in withAnimation(Motion.hover) { hover = inside } }
         }
@@ -391,11 +411,16 @@ struct StatusDot: View {
     var kind: Kind
     var size: CGFloat = 7
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
+    @Environment(\.motionPaused) private var paused
 
     var body: some View {
         Group {
             switch kind {
+            case .running where !paused && !reduceMotion:
+                TimelineView(.animation(minimumInterval: 1.0 / 20)) { tick in
+                    let phase = tick.date.timeIntervalSinceReferenceDate * (.pi * 2 / 1.7)
+                    Circle().fill(MirrorPalette.text).opacity(0.7 + 0.3 * cos(phase))
+                }
             case .filled, .running: Circle().fill(MirrorPalette.text)
             case .success: Circle().fill(MirrorPalette.success)
             case .outlined: Circle().strokeBorder(MirrorPalette.dim, lineWidth: 1)
@@ -406,16 +431,8 @@ struct StatusDot: View {
             }
         }
         .frame(width: size, height: size)
-        .opacity(kind == .running && dim ? 0.35 : 1)
         .animation(Motion.hover, value: kind)
-        .onAppear { animate() }
-        .onChange(of: kind) { _, _ in animate() }
         .accessibilityHidden(true)
-    }
-
-    private func animate() {
-        guard kind == .running, !reduceMotion else { dim = false; return }
-        withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) { dim = true }
     }
 }
 

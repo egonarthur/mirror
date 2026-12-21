@@ -15,6 +15,11 @@ public extension Presentation {
         /// Nothing reliable to show (device away, nothing configured, service silent).
         case unknown
 
+        public var isComplete: Bool {
+            if case .complete = self { return true }
+            return false
+        }
+
         public var fraction: Double? {
             switch self {
             case .firstCopy(let copied, let total): return total > 0 ? min(1, max(0, Double(copied) / Double(total))) : 0
@@ -22,6 +27,11 @@ public extension Presentation {
             case .transfer, .unknown: return nil
             }
         }
+    }
+
+    /// Leave a short interval for the digits to settle before the next update.
+    static func counterDuration(interval: TimeInterval) -> TimeInterval {
+        min(0.3, max(0.1, interval * 0.8))
     }
 
     enum PrimaryAction: Equatable, Sendable { case pause, resume, syncNow, showDevice }

@@ -7,9 +7,9 @@ struct OverviewView: View {
 
     var body: some View {
         let snap = model.snapshot
-        ScrollView {
+        PageScroll(section: .overview) {
             VStack(alignment: .leading, spacing: 0) {
-                PageHeader(title: "Visão geral", subtitle: headerDetail(snap))
+                PageHeader(title: "Visão geral", subtitle: headerDetail(snap), reserveSubtitle: snap.device != nil && !snap.folders.isEmpty)
                 VStack(alignment: .leading, spacing: 0) {
                     if let step = Presentation.setupStep(snap), !model.serviceUnresponsive {
                         SetupIntroduction(step: step).padding(.top, 12).padding(.bottom, 30)
@@ -41,7 +41,9 @@ struct OverviewView: View {
                 }
                 .padding(.horizontal, WorkspaceLayout.inset)
                 .padding(.bottom, 18)
-                .animation(Motion.expand, value: snap.issues.count)
+                .animation(Motion.expand, value: snap.issues.isEmpty)
+                .animation(Motion.connection, value: snap.device?.isConnected)
+                .animation(Motion.expand, value: snap.startupWarning != nil)
                 .animation(Motion.expand, value: snap.overall)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,7 +250,7 @@ private struct IssuesNotice: View {
         NoticeBox(glyph: attention.isEmpty ? .clock : .alert, tone: attention.isEmpty ? .neutral : .warning, title: title,
                   message: folders.count == 1 ? "Confira a pasta \(model.folderName(first.folderID)) para ver os detalhes."
                                               : "Confira as pastas para ver os detalhes.") {
-            Button { model.selectedFolderID = first.folderID; model.section = .folders } label: {
+            Button { model.revealFolder = first.folderID; model.selectedFolderID = first.folderID; model.section = .folders } label: {
                 HStack(spacing: 6) { Text(folders.count == 1 ? "Ver pasta" : "Ver pastas"); MirrorGlyph(.arrow, size: 13) }
             }
         }

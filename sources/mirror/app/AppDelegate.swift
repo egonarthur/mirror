@@ -41,7 +41,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor @objc private func visibilityMayHaveChanged() {
         // Evaluated after the current event, when closing/ordering out has taken effect.
-        DispatchQueue.main.async { Self.sharedModel?.setInterfaceVisible(Self.anyInterfaceVisible()) }
+        DispatchQueue.main.async {
+            Self.sharedModel?.mainWindowVisible = !NSApp.isHidden && NSApp.windows.contains {
+                $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible &&
+                    !$0.isMiniaturized && $0.occlusionState.contains(.visible)
+            }
+            Self.sharedModel?.setInterfaceVisible(Self.anyInterfaceVisible())
+        }
     }
 
     /// A window of the app that the user can actually see: main window or the menu bar panel. The status

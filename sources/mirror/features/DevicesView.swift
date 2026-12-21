@@ -11,7 +11,7 @@ struct DevicesView: View {
     @State private var showSpaceSteps = false
 
     var body: some View {
-        ScrollView {
+        PageScroll(section: .devices) {
             VStack(alignment: .leading, spacing: 0) {
                 PageHeader(title: "Dispositivo", subtitle: "Onde as cópias ficam guardadas") {
                     if model.snapshot.device != nil {
@@ -43,6 +43,8 @@ struct DevicesView: View {
                         }
                     }
                 }
+                .animation(Motion.connection, value: model.snapshot.device?.isConnected)
+                .animation(Motion.expand, value: model.snapshot.device?.problem != nil)
                 .padding(.horizontal, WorkspaceLayout.inset)
                 .padding(.bottom, WorkspaceLayout.inset)
             }
@@ -130,7 +132,7 @@ struct DevicesView: View {
                                 CardRow(title: "Identificador do volume", detail: uuid, mono: true)
                             }
                             CardDivider()
-                            CardRow(title: "Localização", detail: volume.path, mono: true)
+                            CardRow(title: "Localização", detail: volume.path, mono: true).copyPath(volume.path)
                             if let root = device.rootPath {
                                 CardDivider()
                                 CardRow(title: "Área de controle do Mirror", detail: Fmt.path(root), mono: true) {
@@ -149,14 +151,17 @@ struct DevicesView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
                 MirrorGlyph(.drive, size: 34, lineWidth: 1.2).foregroundStyle(MirrorPalette.text)
+                    .opacity(device.isConnected ? 1 : 0.5)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.volume?.name ?? device.name).font(.system(size: 17, weight: .semibold)).tracking(-0.4)
+                        .lineLimit(1).truncationMode(.middle).help(device.volume?.name ?? device.name)
                     Text(formatLine(device)).font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
                 }
                 Spacer()
                 HStack(spacing: 6) {
                     StatusDot(kind: device.isConnected ? (device.problem == nil ? .success : .attention) : .outlined, size: 7)
                     Text(Presentation.connectionLabel(model.snapshot))
+                        .contentTransition(.opacity).fixedSize()
                 }
                 .font(.system(size: 11, weight: .medium))
                 .padding(.horizontal, 10).padding(.vertical, 5)
@@ -169,6 +174,8 @@ struct DevicesView: View {
                 if device.isConnected, let volume = device.volume {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(Fmt.bytes(volume.availableCapacity)).font(.system(size: 28, weight: .medium)).tracking(-1)
+                            .contentTransition(.numericText())
+                            .animation(Motion.counter, value: volume.availableCapacity)
                         Text("disponíveis de \(Fmt.bytes(volume.totalCapacity))").font(MirrorType.body).foregroundStyle(MirrorPalette.muted)
                     }
                     .monospacedDigit()
