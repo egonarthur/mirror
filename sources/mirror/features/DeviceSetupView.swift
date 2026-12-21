@@ -139,7 +139,7 @@ struct DeviceSetupView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Selecione o dispositivo externo").font(.system(size: 22, weight: .semibold)).tracking(-0.85)
+            Text("Selecione o dispositivo externo").font(MirrorType.title).tracking(-0.85)
             Text("Escolha um dos dispositivos conectados ao Mac.").foregroundStyle(.secondary)
             ScrollView { DeviceSelectionList() }.frame(minHeight: 180, maxHeight: 340)
             HStack { Spacer(); Button("Fechar") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(MirrorButtonStyle()) }

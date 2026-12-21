@@ -2,10 +2,20 @@
 
 ## Princípio
 
-O estado verdadeiro está no disco. Cada sincronização **lista a origem e o destino** dentro de um
+As pastas selecionadas no Mac definem o estado desejado no dispositivo. Uma exclusão no Mac se propaga ao espelho, sem guardar versões anteriores. Cada sincronização **lista a origem e o destino** dentro de um
 escopo, compara metadados e executa o mínimo necessário. Eventos do FSEvents apenas dizem *onde*
 olhar; nunca *o que* fazer. Por isso eventos perdidos, duplicados ou fora de ordem não causam
 inconsistência: no pior caso, a reconciliação periódica corrige.
+
+### Leitura incompleta
+
+Se uma subpasta estiver ilegível, o Mirror preserva a última contagem completa e a estimativa de
+espaço. Uma passagem parcial não encerra a revisão de uma pasta nem atualiza a hora da última
+sincronização bem-sucedida. Quando uma tentativa incremental resolve uma pendência de leitura
+após uma passagem incompleta, o serviço agenda uma nova varredura da pasta inteira.
+
+O agendador seleciona as pastas disponíveis antes de limitar a consulta a 500 pendências.
+Assim, itens de uma pasta pausada não impedem novas tentativas nas outras.
 
 ## Escopos
 
@@ -23,6 +33,14 @@ disparados após uma janela de quietude de **2 s** (máximo **10 s** sob eventos
 **alteração contínua** por vários minutos não é sincronizada enquanto muda: é conferida a cada 30 min e
 sincronizada na conferência em que estiver parada há ≥ 5 min
 ([RELIABILITY.md](RELIABILITY.md#pasta-em-alteração-contínua-150-revista-na-162-d28)).
+
+### Agrupamento de eventos
+
+O índice de escopos guarda conjuntos de caminhos exatos e recursivos. Cada evento consulta seus
+ancestrais até a raiz. Uma varredura não recursiva de uma pasta não cobre suas subpastas.
+A ordenação final continua determinística. Acima de 5.000 escopos distintos, o serviço solicita
+uma varredura completa. O agendador escolhe uma pasta por vez e prioriza varreduras completas,
+eventos vencidos, novas tentativas e, por último, conferências de integridade.
 
 ## Pipeline por diretório
 

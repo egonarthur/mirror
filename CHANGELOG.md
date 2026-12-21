@@ -2,6 +2,28 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.3 — 2026-12-21 (desempenho e visão geral)
+
+[Relatório de refatoração, medições e testes](docs/development/REFATORACAO-2026-12-21.md)
+
+- O Mirror agrupa eventos consultando os diretórios ancestrais. O agendador passou a decidir a
+  prioridade dos trabalhos separadamente da execução.
+- O painel reutiliza estatísticas e pendências entre atualizações. A barra de progresso limita
+  a frequência das animações contínuas a 30 quadros por segundo.
+- Os filtros de 7 e 30 dias da Atividade mantêm a consulta estável. A exportação de histórico e
+  log técnico grava em blocos e preserva o arquivo escolhido em caso de falha.
+- A limpeza em lote de pendências usa uma transação. O serviço tenta persistir novamente pausas
+  e interrupções de monitoramento quando a gravação falha.
+
+- A Visão geral reserva os 100% para quando todas as pastas estão sincronizadas. Mostra a direção
+  Mac → dispositivo, reduz informações repetidas e deixa mais espaço para o nome do dispositivo.
+- Uma varredura incompleta preserva a última contagem confiável de arquivos e a estimativa de espaço.
+  O histórico registra a duração da sincronização usando um relógio monotônico.
+- O agendador filtra pastas disponíveis antes de limitar as novas tentativas. A busca de arquivos
+  grandes movidos compara apenas os de mesmo tamanho e mantém a conferência do conteúdo.
+- Se o Mirror não conseguir salvar os ajustes no Mac, um aviso fica visível na Visão geral até a
+  próxima gravação bem-sucedida.
+
 ## 1.6.2 — 2026-12-19 (pasta em alteração contínua)
 
 - Pasta em alteração contínua (D28 revista): enquanto ela muda, o Mirror não a sincroniza. A cada 30

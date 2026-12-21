@@ -20,6 +20,8 @@ public final class MirrorStore: @unchecked Sendable {
     public enum IssueChange: Sendable { case new, changed, repeated }
 
     private let db: SQLiteDatabase
+    private var cachedStatus: StatusData?
+    let path: String
     private let queue = DispatchQueue(label: "mirror.store", qos: .utility)
     private var pendingActivity: [ActivityEntry] = []
     private var pendingTech: [(Date, TechLevel, String, String)] = []
@@ -29,6 +31,7 @@ public final class MirrorStore: @unchecked Sendable {
     public static let techHardCap = 200_000
 
     public init(path: String) throws {
+        self.path = path
         db = try SQLiteDatabase(path: path)
         try migrate()
     }
@@ -71,6 +74,7 @@ public final class MirrorStore: @unchecked Sendable {
     /// Sets (or removes, with nil) a small persistent value.
     public func setMeta(_ key: String, _ value: String?) {
         queue.sync {
+            cachedStatus = nil
             if let value {
                 _ = try? db.run("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [.text(key), .text(value)])
             } else {
@@ -141,40 +145,58 @@ public final class MirrorStore: @unchecked Sendable {
     public func activities(_ filter: ActivityFilter) -> [ActivityEntry] {
         queue.sync {
             flushLocked()
-            var clauses: [String] = []
-            var params: [SQLiteDatabase.Value] = []
-            if let f = filter.from { clauses.append("ts >= ?"); params.append(.date(f)) }
-            if let t = filter.to { clauses.append("ts < ?"); params.append(.date(t)) }
-            if let id = filter.folderID { clauses.append("folder_id = ?"); params.append(.text(id.uuidString)) }
-            if let q = filter.fileQuery?.trimmingCharacters(in: .whitespaces), !q.isEmpty {
-                clauses.append("(file_name LIKE ? ESCAPE '\\' OR rel_path LIKE ? ESCAPE '\\')")
-                let escaped = q.replacingOccurrences(of: "\\", with: "\\\\")
-                    .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
-                params.append(.text("%\(escaped)%")); params.append(.text("%\(escaped)%"))
-            }
-            if let kinds = filter.kinds, !kinds.isEmpty {
-                clauses.append("kind IN (\(kinds.map { _ in "?" }.joined(separator: ",")))")
-                params += kinds.map { .text($0.rawValue) }
-            }
-            if let results = filter.results, !results.isEmpty {
-                clauses.append("result IN (\(results.map { _ in "?" }.joined(separator: ",")))")
-                params += results.map { .text($0.rawValue) }
-            }
-            let whereSQL = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
-            let sql = """
-            SELECT id, ts, kind, result, folder_id, folder_name, file_name, rel_path, src_path, dst_path, size, message,
-                   attempts, duration_ms FROM activity \(whereSQL) ORDER BY ts DESC, id DESC LIMIT \(max(1, filter.limit))
-            """
-            return (try? db.query(sql, params) { r in
-                ActivityEntry(id: r.int(0), timestamp: Date(timeIntervalSince1970: r.double(1)),
-                              kind: ActivityKind(rawValue: r.text(2) ?? "") ?? .info,
-                              result: ActivityResult(rawValue: r.text(3) ?? "") ?? .info,
-                              folderID: r.text(4).flatMap(UUID.init(uuidString:)), folderName: r.text(5),
-                              fileName: r.text(6), relativePath: r.text(7), sourcePath: r.text(8),
-                              destinationPath: r.text(9), size: r.optInt(10), message: r.text(11) ?? "",
-                              attempts: r.optInt(12).map(Int.init), durationMs: r.optInt(13).map(Int.init))
-            }) ?? []
+            let (sql, params) = Self.activityQuery(filter)
+            return (try? db.query(sql, params, row: Self.activityRow)) ?? []
         }
+    }
+
+    static func activityQuery(_ filter: ActivityFilter, chronological: Bool = false) -> (String, [SQLiteDatabase.Value]) {
+        var clauses: [String] = []
+        var params: [SQLiteDatabase.Value] = []
+        if let f = filter.from { clauses.append("ts >= ?"); params.append(.date(f)) }
+        if let t = filter.to { clauses.append("ts < ?"); params.append(.date(t)) }
+        if let id = filter.folderID { clauses.append("folder_id = ?"); params.append(.text(id.uuidString)) }
+        if let q = filter.fileQuery?.trimmingCharacters(in: .whitespaces), !q.isEmpty {
+            clauses.append("(file_name LIKE ? ESCAPE '\\' OR rel_path LIKE ? ESCAPE '\\')")
+            let escaped = q.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
+            params.append(.text("%\(escaped)%")); params.append(.text("%\(escaped)%"))
+        }
+        if let kinds = filter.kinds, !kinds.isEmpty {
+            clauses.append("kind IN (\(kinds.map { _ in "?" }.joined(separator: ",")))")
+            params += kinds.map { .text($0.rawValue) }
+        }
+        if let results = filter.results, !results.isEmpty {
+            clauses.append("result IN (\(results.map { _ in "?" }.joined(separator: ",")))")
+            params += results.map { .text($0.rawValue) }
+        }
+        let whereSQL = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
+        let limit = max(1, filter.limit)
+        // Read the same newest N rows in chronological order without sorting the full result in memory.
+        let order: String
+        if chronological {
+            order = "ORDER BY ts, id LIMIT ? OFFSET MAX(0, (SELECT COUNT(*) FROM activity \(whereSQL)) - ?)"
+            params.append(.int(Int64(limit)))
+            // The count subquery reuses the same filters and limit.
+            params += params
+        } else {
+            order = "ORDER BY ts DESC, id DESC LIMIT ?"
+            params.append(.int(Int64(limit)))
+        }
+        return ("""
+        SELECT id, ts, kind, result, folder_id, folder_name, file_name, rel_path, src_path, dst_path, size, message,
+               attempts, duration_ms FROM activity \(whereSQL) \(order)
+        """, params)
+    }
+
+    static func activityRow(_ r: SQLiteDatabase.Row) -> ActivityEntry {
+        ActivityEntry(id: r.int(0), timestamp: Date(timeIntervalSince1970: r.double(1)),
+                      kind: ActivityKind(rawValue: r.text(2) ?? "") ?? .info,
+                      result: ActivityResult(rawValue: r.text(3) ?? "") ?? .info,
+                      folderID: r.text(4).flatMap(UUID.init(uuidString:)), folderName: r.text(5),
+                      fileName: r.text(6), relativePath: r.text(7), sourcePath: r.text(8),
+                      destinationPath: r.text(9), size: r.optInt(10), message: r.text(11) ?? "",
+                      attempts: r.optInt(12).map(Int.init), durationMs: r.optInt(13).map(Int.init))
     }
 
     public func techEntries(limit: Int = 2000) -> [TechLogEntry] {
@@ -214,10 +236,11 @@ public final class MirrorStore: @unchecked Sendable {
     @discardableResult
     public func upsertIssue(folderID: UUID, relativePath: String, failure: SyncFailure, now: Date = Date()) -> (IssueChange, Issue) {
         queue.sync {
+            cachedStatus = nil
             let existing = issueLocked(folderID: folderID, relativePath: relativePath)
             // A failure that knows when to try again ("saved less than 2 s ago") does not escalate the backoff of
             // its class: only real failed attempts (e.g. the file changed during the copy) do.
-            let previous = existing?.kind == failure.kind ? existing!.attempts : 0
+            let previous = existing.flatMap { $0.kind == failure.kind ? $0.attempts : nil } ?? 0
             let attempts = failure.retryAfter != nil ? max(previous, 1) : previous + 1
             let firstSeen = existing?.firstSeen ?? now
             let next = failure.retryAfter.map { now.addingTimeInterval(max(1, $0)) }
@@ -231,7 +254,7 @@ public final class MirrorStore: @unchecked Sendable {
               attempts=excluded.attempts, last_attempt=excluded.last_attempt, next_retry=excluded.next_retry
             """, [.text(folderID.uuidString), .text(relativePath), .text(failure.kind.rawValue), .text(issue.message),
                   .int(Int64(failure.errno)), .int(Int64(attempts)), .date(firstSeen), .date(now), .opt(next)])
-            let change: IssueChange = existing == nil ? .new : (existing!.kind != failure.kind ? .changed : .repeated)
+            let change: IssueChange = existing.map { $0.kind == failure.kind ? .repeated : .changed } ?? .new
             return (change, issue)
         }
     }
@@ -240,8 +263,9 @@ public final class MirrorStore: @unchecked Sendable {
     @discardableResult
     public func resolveIssue(folderID: UUID, relativePath: String) -> Issue? {
         queue.sync {
+            cachedStatus = nil
             guard let existing = issueLocked(folderID: folderID, relativePath: relativePath) else { return nil }
-            _ = try? db.run("DELETE FROM issues WHERE folder_id = ? AND rel_path = ?", [.text(folderID.uuidString), .text(relativePath)])
+            guard (try? db.run("DELETE FROM issues WHERE folder_id = ? AND rel_path = ?", [.text(folderID.uuidString), .text(relativePath)])) == 1 else { return nil }
             return existing
         }
     }
@@ -249,31 +273,52 @@ public final class MirrorStore: @unchecked Sendable {
     /// After a scope was processed, removes issues inside it that were not reported again.
     /// `scopes` are (relative directory, recursive). Returns removed issues.
     public func pruneIssues(folderID: UUID, scopes: [SyncScope], keeping reported: Set<String>) -> [Issue] {
-        queue.sync {
-            let all = issuesLocked(folderID: folderID)
+        let known = issues(folderID: folderID)
+        return pruneKnown(known, folderID: folderID, scopes: scopes, keeping: reported)
+    }
+
+    /// Use the job's inventory once. Never clear a newer report from a different job.
+    func pruneKnown(_ known: [Issue], folderID: UUID, scopes: [SyncScope], keeping reported: Set<String>) -> [Issue] {
+        guard !known.isEmpty else { return [] }
+        let index = ScopeIndex(scopes)
+        let candidates = known.filter {
+            $0.folderID == folderID && !reported.contains($0.relativePath) && index.covers(issuePath: $0.relativePath)
+        }
+        guard !candidates.isEmpty else { return [] }
+        return queue.sync {
             var removed: [Issue] = []
-            for issue in all where !reported.contains(issue.relativePath) {
-                if scopes.contains(where: { $0.covers(issuePath: issue.relativePath) }) {
-                    _ = try? db.run("DELETE FROM issues WHERE folder_id = ? AND rel_path = ?",
-                                    [.text(folderID.uuidString), .text(issue.relativePath)])
-                    removed.append(issue)
+            do {
+                try db.transaction {
+                    for issue in candidates {
+                        let deleted = try db.run("DELETE FROM issues WHERE folder_id = ? AND rel_path = ? AND last_attempt = ? AND attempts = ?",
+                                                 [.text(folderID.uuidString), .text(issue.relativePath), .date(issue.lastAttempt), .int(Int64(issue.attempts))])
+                        if deleted == 1 { removed.append(issue) }
+                    }
                 }
+                cachedStatus = nil
+                return removed
+            } catch {
+                tech(.error, "issues", "prune rolled back: \(error)")
+                return []
             }
-            return removed
         }
     }
 
     public func removeIssues(folderID: UUID) {
-        queue.sync { _ = try? db.run("DELETE FROM issues WHERE folder_id = ?", [.text(folderID.uuidString)]) }
+        queue.sync {
+            cachedStatus = nil
+            _ = try? db.run("DELETE FROM issues WHERE folder_id = ?", [.text(folderID.uuidString)])
+        }
     }
 
     public func issues(folderID: UUID? = nil, limit: Int = .max) -> [Issue] {
-        queue.sync { folderID.map { issuesLocked(folderID: $0) } ?? allIssuesLocked(limit: limit) }
+        queue.sync { folderID.map { issuesLocked(folderID: $0, limit: limit) } ?? allIssuesLocked(limit: limit) }
     }
 
     /// Pushes an issue's next retry further (one more attempt counted). Used when a retry made no progress.
     public func postponeIssue(_ issue: Issue, now: Date = Date()) {
         queue.sync {
+            cachedStatus = nil
             let attempts = issue.attempts + 1
             let next = now.addingTimeInterval(RetryPolicy.delay(for: issue.kind, attempts: attempts) ?? 3600)
             _ = try? db.run("UPDATE issues SET attempts = ?, last_attempt = ?, next_retry = ? WHERE folder_id = ? AND rel_path = ?",
@@ -283,17 +328,24 @@ public final class MirrorStore: @unchecked Sendable {
 
     /// Number of issues per folder (whole table).
     public func issueCounts() -> [UUID: Int] {
-        queue.sync {
-            Dictionary(((try? db.query("SELECT folder_id, COUNT(*) FROM issues GROUP BY folder_id") { r in
-                (r.text(0).flatMap(UUID.init(uuidString:)), Int(r.int(1)))
-            }) ?? []).compactMap { $0.0 == nil ? nil : ($0.0!, $0.1) }, uniquingKeysWith: +)
+        queue.sync { (try? issueCountsLocked()) ?? [:] }
+    }
+
+    private func issueCountsLocked() throws -> [UUID: Int] {
+        let rows = try db.query("SELECT folder_id, COUNT(*) FROM issues GROUP BY folder_id") {
+            ($0.text(0).flatMap(UUID.init(uuidString:)), Int($0.int(1)))
         }
+        var counts = [UUID: Int]()
+        for (id, count) in rows { if let id { counts[id] = count } }
+        return counts
     }
 
     /// Issues whose retry time has come.
-    public func dueIssues(now: Date = Date(), limit: Int) -> [Issue] {
-        queue.sync {
-            ((try? db.query("SELECT folder_id, rel_path, kind, message, errno, attempts, first_seen, last_attempt, next_retry FROM issues WHERE next_retry IS NOT NULL AND next_retry <= ? ORDER BY next_retry LIMIT \(limit)",
+    public func dueIssues(now: Date = Date(), limit: Int, folders: Set<UUID>? = nil) -> [Issue] {
+        if folders?.isEmpty == true { return [] }
+        let filter = folders.map { " AND folder_id IN (" + $0.map { "'\($0.uuidString)'" }.joined(separator: ",") + ")" } ?? ""
+        return queue.sync {
+            ((try? db.query("SELECT folder_id, rel_path, kind, message, errno, attempts, first_seen, last_attempt, next_retry FROM issues WHERE next_retry IS NOT NULL AND next_retry <= ?\(filter) ORDER BY next_retry LIMIT \(limit)",
                             [.date(now)], row: Self.issueRow)) ?? []).compactMap { $0 }
         }
     }
@@ -314,9 +366,9 @@ public final class MirrorStore: @unchecked Sendable {
                        [.text(folderID.uuidString), .text(relativePath)], row: Self.issueRow))?.first ?? nil
     }
 
-    private func issuesLocked(folderID: UUID) -> [Issue] {
-        ((try? db.query("SELECT folder_id, rel_path, kind, message, errno, attempts, first_seen, last_attempt, next_retry FROM issues WHERE folder_id = ? ORDER BY first_seen",
-                        [.text(folderID.uuidString)], row: Self.issueRow)) ?? []).compactMap { $0 }
+    private func issuesLocked(folderID: UUID, limit: Int) -> [Issue] {
+        ((try? db.query("SELECT folder_id, rel_path, kind, message, errno, attempts, first_seen, last_attempt, next_retry FROM issues WHERE folder_id = ? ORDER BY first_seen LIMIT ?",
+                        [.text(folderID.uuidString), .int(Int64(limit))], row: Self.issueRow)) ?? []).compactMap { $0 }
     }
 
     private func allIssuesLocked(limit: Int = .max) -> [Issue] {
@@ -333,20 +385,59 @@ public final class MirrorStore: @unchecked Sendable {
                      nextRetry: r.optDouble(8).map { Date(timeIntervalSince1970: $0) })
     }
 
+    /// One consistent read for the main window and menu. Progress and wall-clock decisions stay live.
+    struct StatusData {
+        var unavailable = false
+        var issues: [Issue] = []
+        var byFolder: [UUID: [Issue]] = [:]
+        var counts: [UUID: Int] = [:]
+        var stats: [UUID: FolderStats] = [:]
+        var storage: [String: Int64] = [:]
+    }
+
+    func statusData() -> StatusData {
+        queue.sync {
+            if let cachedStatus { return cachedStatus }
+            var data = StatusData()
+            do {
+                data.issues = try db.query("SELECT folder_id, rel_path, kind, message, errno, attempts, first_seen, last_attempt, next_retry FROM issues ORDER BY first_seen LIMIT 1000",
+                                           row: Self.issueRow).compactMap { $0 }
+                data.byFolder = Dictionary(grouping: data.issues, by: \.folderID)
+                data.counts = try issueCountsLocked()
+                let rows = try db.query("SELECT last_success, file_count, total_bytes, initial_done, folder_id FROM folder_stats") {
+                    ($0.text(4).flatMap(UUID.init(uuidString:)), Self.statsRow($0))
+                }
+                for (id, stats) in rows { if let id { data.stats[id] = stats } }
+                let values = try db.query("SELECT key, value FROM meta WHERE key GLOB 'storage.*'") {
+                    ($0.text(0), $0.text(1).flatMap(Int64.init))
+                }
+                for (key, value) in values { if let key { data.storage[key] = value } }
+                cachedStatus = data
+            } catch {
+                tech(.error, "status", "read failed: \(error)")
+                data.unavailable = true
+            }
+            return data
+        }
+    }
+
+    private static func statsRow(_ r: SQLiteDatabase.Row) -> FolderStats {
+        FolderStats(lastSuccess: r.optDouble(0).map { Date(timeIntervalSince1970: $0) }, fileCount: Int(r.int(1)),
+                    totalBytes: r.int(2), initialDone: r.int(3) != 0)
+    }
+
     // MARK: - Folder stats
 
     public func stats(folderID: UUID) -> FolderStats {
         queue.sync {
             ((try? db.query("SELECT last_success, file_count, total_bytes, initial_done FROM folder_stats WHERE folder_id = ?",
-                            [.text(folderID.uuidString)]) { r in
-                FolderStats(lastSuccess: r.optDouble(0).map { Date(timeIntervalSince1970: $0) }, fileCount: Int(r.int(1)),
-                            totalBytes: r.int(2), initialDone: r.int(3) != 0)
-            }) ?? []).first ?? FolderStats()
+                            [.text(folderID.uuidString)], row: Self.statsRow)) ?? []).first ?? FolderStats()
         }
     }
 
     public func saveStats(folderID: UUID, _ s: FolderStats) {
         queue.sync {
+            cachedStatus = nil
             _ = try? db.run("""
             INSERT INTO folder_stats(folder_id, last_success, file_count, total_bytes, initial_done) VALUES(?,?,?,?,?)
             ON CONFLICT(folder_id) DO UPDATE SET last_success=excluded.last_success, file_count=excluded.file_count,
@@ -356,48 +447,10 @@ public final class MirrorStore: @unchecked Sendable {
     }
 
     public func removeStats(folderID: UUID) {
-        queue.sync { _ = try? db.run("DELETE FROM folder_stats WHERE folder_id = ?", [.text(folderID.uuidString)]) }
-    }
-
-    // MARK: - Export
-
-    public enum ExportFormat: Sendable { case csv, text }
-
-    public func export(_ filter: ActivityFilter, format: ExportFormat) -> String {
-        let rows = activities(filter)
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-        iso.timeZone = .current
-        switch format {
-        case .csv:
-            func esc(_ s: String?) -> String {
-                guard let s else { return "" }
-                return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-            }
-            var out = "data_hora,operacao,resultado,pasta,arquivo,origem,destino,tamanho_bytes,mensagem,tentativas,duracao_ms\n"
-            for r in rows.reversed() {
-                out += [esc(iso.string(from: r.timestamp)), esc(r.kind.label), esc(r.result.label), esc(r.folderName),
-                        esc(r.fileName), esc(r.sourcePath), esc(r.destinationPath), r.size.map(String.init) ?? "",
-                        esc(r.message), r.attempts.map(String.init) ?? "", r.durationMs.map(String.init) ?? ""]
-                    .joined(separator: ",") + "\n"
-            }
-            return out
-        case .text:
-            var out = ""
-            for r in rows.reversed() {
-                var line = "\(iso.string(from: r.timestamp))  [\(r.kind.label) · \(r.result.label)]  \(r.message)"
-                if let s = r.sourcePath { line += "\n    origem: \(s)" }
-                if let d = r.destinationPath { line += "\n    destino: \(d)" }
-                out += line + "\n"
-            }
-            return out
+        queue.sync {
+            cachedStatus = nil
+            _ = try? db.run("DELETE FROM folder_stats WHERE folder_id = ?", [.text(folderID.uuidString)])
         }
     }
 
-    public func exportTechLog() -> String {
-        let iso = ISO8601DateFormatter()
-        return techEntries(limit: Self.techHardCap).reversed()
-            .map { "\(iso.string(from: $0.timestamp)) [\($0.level)] \($0.category): \($0.message)" }
-            .joined(separator: "\n") + "\n"
-    }
 }

@@ -98,6 +98,20 @@ struct SyncEngineFunctionalTests {
         #expect(s.treesMatch().isEmpty)
     }
 
+    @Test("Duas origens de mesmo tamanho e data não disputam um único arquivo movido")
+    func ambiguousLargeMove() throws {
+        let s = try Sandbox()
+        s.writeBytes("a", size: 8 << 20)
+        s.sync()
+        s.move("a", "b")
+        try FileManager.default.copyItem(atPath: s.source + "/b", toPath: s.source + "/c")
+        let result = s.sync()
+        #expect(result.moved == 0)
+        #expect(result.copied == 2)
+        #expect(result.deleted == 1)
+        #expect(s.treesMatch().isEmpty)
+    }
+
     @Test("Renomeação só de maiúsculas/minúsculas em destino que não as diferencia")
     func caseOnlyRename() throws {
         let s = try Sandbox()
@@ -191,6 +205,8 @@ struct SyncEngineSafetyTests {
         defer { chmod(s.source + "/bloqueada", 0o755) }
         let o = s.sync()
         #expect(o.deleted == 0)
+        #expect(o.fullScan == nil)
+        #expect(o.fullScanAllocated == nil)
         #expect(s.mirrorHas("bloqueada/b.txt") && s.mirrorHas("bloqueada/c.txt"))
         let issues = s.store.issues(folderID: s.folder.id)
         #expect(issues.contains { $0.relativePath == "bloqueada" && $0.kind == .sourcePermission })
@@ -198,8 +214,25 @@ struct SyncEngineSafetyTests {
         chmod(s.source + "/bloqueada", 0o755)
         let o2 = s.sync()
         #expect(o2.resolvedIssues >= 1)
+        #expect(o2.fullScan?.files == 3)
         #expect(s.store.issues(folderID: s.folder.id).isEmpty)
         #expect(s.treesMatch().isEmpty)
+    }
+
+    @Test("Falha ao criar subpasta invalida a contagem e o tempo inclui a operação")
+    func failedDirectoryScan() throws {
+        let s = try Sandbox()
+        s.write("nova/arquivo")
+        FaultInjection.register(root: s.ctx.rootPath) { point, _ in
+            guard point == .makeDirectory else { return nil }
+            Thread.sleep(forTimeInterval: 0.015)
+            return SyncFailure(.transient, side: .destination, detail: "test")
+        }
+        defer { FaultInjection.unregister(root: s.ctx.rootPath) }
+        let result = s.sync()
+        #expect(result.failures == 1)
+        #expect(result.fullScan == nil)
+        #expect(result.durationMs >= 10)
     }
 
     @Test("Arquivo ilegível isola a falha e os demais seguem")
@@ -414,6 +447,12 @@ struct SyncEngineEdgeTests {
         let next = s.store.nextRetry(after: Date(), folders: [id])
         #expect(next != nil && next! > Date())
         #expect(s.store.nextRetry(after: Date(), folders: [UUID()]) == nil)
+        let active = UUID()
+        let later = Date().addingTimeInterval(60)
+        _ = s.store.upsertIssue(folderID: active, relativePath: "ativo", failure: SyncFailure(.busy, side: .source, detail: ""), now: later)
+        let now = later.addingTimeInterval(10)
+        #expect(s.store.dueIssues(now: now, limit: 1, folders: [active]).map(\.folderID) == [active])
+        #expect(s.store.dueIssues(now: now, limit: 1, folders: []).isEmpty)
     }
 }
 

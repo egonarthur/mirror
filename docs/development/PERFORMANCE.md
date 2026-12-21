@@ -1,5 +1,7 @@
 # Desempenho — resultados medidos
 
+A [refatoração de 21/12/2026](REFATORACAO-2026-12-21.md) compara duas compilações locais em release. O relatório cobre agrupamento de eventos, SQLite, custo da interface e cópia de arquivos em imagens APFS.
+
 Somente números medidos de fato; o que foi estimado está marcado como tal. As seções seguem a ordem em
 que as medições foram feitas (1.0.0 → 1.5.1). Os benchmarks completos foram refeitos pela última vez na
 1.5.1.

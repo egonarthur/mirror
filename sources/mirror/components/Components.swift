@@ -132,7 +132,7 @@ struct CapacityBar: View {
                 Spacer()
                 Text("\(Fmt.bytes(max(0, total - used))) livres de \(Fmt.bytes(total))")
             }
-            .font(.system(size: 11))
+            .font(MirrorType.caption)
             .foregroundStyle(MirrorPalette.muted)
             .monospacedDigit()
         }
@@ -159,7 +159,7 @@ struct StorageBar: View {
                 .clipShape(RoundedRectangle(cornerRadius: 2))
             }.frame(height: 7)
             .animation(.easeOut(duration: 0.4), value: fractions.mirror)
-            HStack(spacing: 12) {
+            HStack(spacing: WorkspaceLayout.rowSpacing) {
                 legend(MirrorPalette.storageMirror, "Mirror · ≈ \(Fmt.bytes(storage.managedEstimate))")
                 legend(MirrorPalette.storageOther, "Outros · ≈ \(Fmt.bytes(storage.otherEstimate))")
                 legend(nil, "Livre · \(Fmt.bytes(storage.free))")

@@ -131,3 +131,17 @@ Nenhuma dessas chaves exige varredura extra.
   num reinício só provoca a reconciliação completa da abertura.
 - Contexto validado do destino inclui o token do marcador lido na validação, reconferido no dispositivo a
   cada trabalho.
+
+### Consultas e exportação
+
+O serviço reutiliza os dados da última leitura de estatísticas, estimativas de espaço e pendências.
+A fila de acesso ao SQLite invalida esses dados quando a tabela correspondente muda. O progresso
+da transferência, a disponibilidade do dispositivo e os prazos são calculados a cada atualização.
+
+Ao reconciliar pendências, o motor usa os registros lidos no início do trabalho. A limpeza em lote
+confere o instante e o número da última tentativa antes de excluir cada linha. Se a transação falhar,
+nenhuma resolução daquele lote é anunciada.
+
+A exportação pela interface usa uma conexão de leitura separada, preserva os filtros e a ordem
+cronológica e escreve blocos de aproximadamente 64 KiB. O temporário fica ao lado do arquivo
+escolhido e só o substitui quando a gravação termina. Não houve mudança de esquema.

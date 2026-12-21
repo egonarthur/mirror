@@ -32,13 +32,43 @@ public struct SyncScope: Hashable, Sendable, CustomStringConvertible {
 
     /// Reduces a set of scopes: drops those contained in a recursive ancestor; sorted for determinism.
     public static func coalesce(_ scopes: some Collection<SyncScope>) -> [SyncScope] {
-        var set = Set(scopes)
-        // A non-recursive scope is absorbed by the recursive one for the same path.
-        for s in set where !s.recursive && set.contains(SyncScope(path: s.path, recursive: true)) { set.remove(s) }
-        let sorted = set.sorted { ($0.path.count, $0.path) < ($1.path.count, $1.path) }
-        var result: [SyncScope] = []
-        for s in sorted where !result.contains(where: { $0.contains(s) }) { result.append(s) }
-        return result
+        ScopeIndex(scopes).reduced()
+    }
+}
+
+/// Find recursive ancestors by path depth instead of comparing every pair of events.
+struct ScopeIndex {
+    private let scopes: Set<SyncScope>
+    private let recursive: Set<String>
+
+    init(_ items: some Collection<SyncScope>) {
+        scopes = Set(items)
+        recursive = Set(items.lazy.filter(\.recursive).map(\.path))
+    }
+
+    private func absorbed(_ item: SyncScope) -> Bool {
+        if recursive.isEmpty { return false }
+        if !item.recursive && recursive.contains(item.path) { return true }
+        var path = item.path
+        while !path.isEmpty {
+            path = RelPath.parent(path)
+            if recursive.contains(path) { return true }
+        }
+        return false
+    }
+
+    func reduced() -> [SyncScope] {
+        if scopes.contains(.full) { return [.full] }
+        return scopes.filter { !absorbed($0) }.sorted { ($0.path.count, $0.path) < ($1.path.count, $1.path) }
+    }
+
+    func remaining(_ dirty: Set<SyncScope>) -> Set<SyncScope> {
+        dirty.subtracting(scopes).filter { !absorbed($0) }
+    }
+
+    func covers(issuePath path: String) -> Bool {
+        let item = SyncScope(path: path, recursive: false)
+        return scopes.contains(item) || absorbed(item) || scopes.contains(SyncScope(path: RelPath.parent(path), recursive: false))
     }
 }
 

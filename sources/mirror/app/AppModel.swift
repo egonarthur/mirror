@@ -178,7 +178,7 @@ final class AppModel {
         serviceUnresponsive = false
         deferredSnapshot = nil
         measureRate(snap)
-        snapshot = snap
+        if snapshot != snap { snapshot = snap }
         // First use stays in the overview; the user chooses when to open setup.
     }
 

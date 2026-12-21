@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-// MARK: - Destinations (1.0.5)
+// MARK: - Destinations
 
 extension MirrorService {
     static func allocatedKey(_ id: UUID) -> String { "storage.allocated.\(id.uuidString)" }
@@ -263,13 +263,7 @@ extension MirrorService {
             Self.assign(plan.relativePath, to: &mapping, rootName: rootName)
             // Using an existing folder: its identity now, so that a later replacement is noticed.
             mapping.destinationStamp = plan.needsConsent ? planned.stamp : nil
-            config.folders.append(mapping)
-            runtime[mapping.id] = FolderRuntime()
-            if underReview { config.foldersUnderReview = (config.foldersUnderReview ?? []) + [mapping.id] }
-            do { try saveConfig() } catch {
-                config.folders.removeAll { $0.id == mapping.id }
-                config.foldersUnderReview?.removeAll { $0 == mapping.id }
-                runtime[mapping.id] = nil
+            guard registerFolder(mapping, review: underReview) else {
                 results.append(.rejected(path: r.path, reason: "Não foi possível salvar a configuração."))
                 continue
             }
@@ -338,12 +332,12 @@ extension MirrorService {
             Self.assign(plan.relativePath, to: &m, rootName: rootName)
             m.destinationStamp = plan.needsConsent ? planned.stamp : nil
             m.awaitingAuthorization = nil
-            config.folders[i] = m
-            let wasUnderReview = config.foldersUnderReview?.contains(id) == true
-            if case .occupied = plan.state, !wasUnderReview { config.foldersUnderReview = (config.foldersUnderReview ?? []) + [id] }
-            do { try saveConfig() } catch {
-                config.folders[i] = f
-                if !wasUnderReview { config.foldersUnderReview?.removeAll { $0 == id } }
+            guard commitConfig({ next in
+                next.folders[i] = m
+                if case .occupied = plan.state, next.foldersUnderReview?.contains(id) != true {
+                    next.foldersUnderReview = (next.foldersUnderReview ?? []) + [id]
+                }
+            }) else {
                 completion("Não foi possível salvar a configuração.")
                 return
             }
@@ -382,9 +376,10 @@ extension MirrorService {
                 return DestinationGuard.stamp(p)
             }
             guard let stamp = found ?? nil else { return }
-            config.folders[i].destinationStamp = stamp
-            if config.foldersUnderReview?.contains(id) != true { config.foldersUnderReview = (config.foldersUnderReview ?? []) + [id] }
-            try? saveConfig()
+            guard commitConfig({ next in
+                next.folders[i].destinationStamp = stamp
+                if next.foldersUnderReview?.contains(id) != true { next.foldersUnderReview = (next.foldersUnderReview ?? []) + [id] }
+            }) else { return }
             runtime[id]?.destinationReplaced = false
             runtime[id]?.needsFull = true
             updateMarker(ctx)
@@ -417,8 +412,7 @@ extension MirrorService {
                 }
             }
             dest.defaultFolder = value
-            config.destination = dest
-            do { try saveConfig() } catch { completion("Não foi possível salvar a configuração."); return }
+            guard commitConfig({ $0.destination = dest }) else { completion("Não foi possível salvar a configuração."); return }
             store.tech(.info, "config", "default folder: \(value.map { "\"\($0)\"" } ?? "Mirror")")
             publishSoon()
             completion(nil)
@@ -463,29 +457,25 @@ extension MirrorService {
               config.folders[i].destinationPath == f.destinationPath, config.folders[i].destinationName == f.destinationName,
               config.folders[i].destinationStamp != stamp else { return }
         config.folders[i].destinationStamp = stamp
-        try? saveConfig()
+        persistCurrentConfig()
         if case .ready(let ctx) = device { updateMarker(ctx) }
     }
 
     /// Space on the device, from the volume's figures and the last complete passes (no scan).
-    func storageSummary(_ vol: VolumeInfo, folders: [FolderSnapshot]) -> StorageSummary {
+    func storageSummary(_ vol: VolumeInfo, folders: [FolderSnapshot], storage: [String: Int64]) -> StorageSummary {
         var managed: Int64 = 0, sources: Int64 = 0, pending: Int64 = 0
         var firstCopies: [UUID: StorageSummary.FirstCopyProgress] = [:]
         for f in folders {
-            let estimate = store.meta(Self.estimateKey(f.id)).flatMap(Int64.init)
-            let size = f.totalBytes > 0 ? f.totalBytes : (estimate ?? 0)
+            let size = f.totalBytes > 0 ? f.totalBytes : (storage[Self.estimateKey(f.id)] ?? 0)
             sources += size
-            if let d = f.destinationEstimate { managed += d }
-            else if f.status != .awaitingAuthorization { pending += size }
-        }
-        // First copies: what the jobs already wrote (persisted per job, plus the running job's live count).
-        for f in folders where f.destinationEstimate == nil && f.status != .awaitingAuthorization {
-            var copied = store.meta(Self.copiedKey(f.id)).flatMap(Int64.init) ?? 0
+            if let estimate = f.destinationEstimate { managed += estimate; continue }
+            guard f.status != .awaitingAuthorization else { continue }
+            pending += size
+            var copied = storage[Self.copiedKey(f.id)] ?? 0
             if let j = job, j.folderID == f.id, !j.isAudit {
                 let p = progress.snapshot
                 copied += p.bytesDone + p.currentItemCopied
             }
-            let size = f.totalBytes > 0 ? f.totalBytes : (store.meta(Self.estimateKey(f.id)).flatMap(Int64.init) ?? 0)
             managed += copied
             pending -= min(copied, size)
             firstCopies[f.id] = StorageSummary.FirstCopyProgress(copied: min(copied, size), total: size)

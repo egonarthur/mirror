@@ -22,7 +22,7 @@ public final class MirrorService: @unchecked Sendable {
         /// sleeping hard disk needs to spin up.
         public var deviceTimeout: TimeInterval
         public var healthLimits: HealthMonitor.Limits
-        /// When a folder counts as being changed continuously, and how long its syncs may wait (1.5.0).
+        /// When a folder counts as being changed continuously, and how long its syncs may wait.
         public var churnLimits: ChurnMonitor.Limits = .standard
 
         public init(supportDirectory: URL, preferences: Preferences = Preferences(), observeSystemEvents: Bool = true,
@@ -142,6 +142,9 @@ public final class MirrorService: @unchecked Sendable {
     var notifiedIssues = Set<String>()
     var lastNotified: [String: Date] = [:]
     var startupWarning: String?
+    var configSaveWarning: String?
+    var configNeedsRetry = false
+    var restoredFolders = Set<UUID>()
     var watcher: FSEventsWatcher?
     private var systemMonitor: SystemEventsMonitor?
     var healthTimer: DispatchSourceTimer?
@@ -207,8 +210,9 @@ public final class MirrorService: @unchecked Sendable {
             if restored, !config.folders.isEmpty {
                 // The backup may be one change behind (mapping, exclusions, removed folder): copies go on,
                 // deletions wait until each folder is shown to match its mirror or the user confirms.
-                config.foldersUnderReview = Array(Set((config.foldersUnderReview ?? []) + config.folders.map(\.id)))
-                try? saveConfig()
+                restoredFolders = Set(config.folders.map(\.id))
+                config.foldersUnderReview = Array(restoredFolders.union(config.foldersUnderReview ?? []))
+                persistCurrentConfig()
                 store.tech(.warning, "safety", "configuration restored from backup: deletions held for review in \(config.folders.count) folder(s)")
             }
             if storeWarning != nil {
@@ -274,7 +278,7 @@ public final class MirrorService: @unchecked Sendable {
     /// App Nap (macOS slows down apps without a visible window) delays timers by minutes. The quiet-period
     /// and retry timers must fire on time, so the app declares activity while work runs **or is pending and
     /// runnable**: changes waiting for their quiet period, a full pass due, or a retry due within 2 minutes.
-    /// With nothing pending the app may nap; a new file event wakes it (1.0.3).
+    /// With nothing pending the app may nap; a new file event wakes it.
     static func needsActivity(jobRunning: Bool, canRun: Bool, pendingWork: Bool, nextWake: Date?, now: Date = Date()) -> Bool {
         if jobRunning { return true }
         guard canRun else { return false }
@@ -316,174 +320,6 @@ public final class MirrorService: @unchecked Sendable {
 
     // MARK: - Commands
 
-    public func chooseDestination(_ volume: VolumeInfo, completion: @escaping @Sendable (String?) -> Void) {
-        control.async { [self] in
-            do {
-                guard let prepared = gate.run({ Result { try DestinationValidator.prepare(volume: volume) } }) else {
-                    deviceNotResponding("prepare")
-                    completion("O dispositivo não está respondendo. Tente novamente em alguns instantes.")
-                    return
-                }
-                let (newDest, marker) = try prepared.get()
-                let changedDevice = config.destination.map { $0.volumeUUID != newDest.volumeUUID || $0.token != newDest.token } ?? true
-                job?.cancel.cancel(.configurationChanged)
-                config.destination = newDest
-                if changedDevice {
-                    for f in config.folders {
-                        var s = store.stats(folderID: f.id)
-                        s.initialDone = false
-                        store.saveStats(folderID: f.id, s)
-                        // Space figures belong to the previous device.
-                        store.setMeta(Self.allocatedKey(f.id), nil)
-                        store.setMeta(Self.copiedKey(f.id), nil)
-                        guard let i = config.folders.firstIndex(where: { $0.id == f.id }) else { continue }
-                        // Reuse the places already registered on this device for the same folders. A folder never
-                        // registered there goes to the new device's Mirror folder: a custom place chosen on another
-                        // device means nothing here.
-                        // Each device has its own authorized associations: a folder already registered on this
-                        // device (by this configuration) keeps its place there; any other one waits for the
-                        // user to choose its destination on this device. Choosing a device never starts copying
-                        // folders onto it by itself.
-                        if let entry = marker.folders.first(where: { $0.id == f.id }) {
-                            config.folders[i].destinationName = entry.destinationName
-                            config.folders[i].destinationPath = entry.destinationPath
-                            config.folders[i].destinationStamp = entry.destinationStamp
-                            config.folders[i].mirrorsVolumeRoot = entry.mirrorsVolumeRoot
-                            config.folders[i].awaitingAuthorization = nil
-                        } else {
-                            config.folders[i].destinationPath = nil
-                            config.folders[i].destinationStamp = nil
-                            config.folders[i].mirrorsVolumeRoot = nil
-                            config.folders[i].awaitingAuthorization = true
-                        }
-                        runtime[f.id]?.cloneFrom = nil
-                        runtime[f.id]?.destinationReplaced = false
-                    }
-                }
-                try saveConfig()
-                device = .notConfigured
-                store.record(ActivityEntry(kind: .info, result: .info, message: "\(newDest.volumeName) foi definido como dispositivo de destino."))
-                store.tech(.info, "device", "destination set: uuid=\(newDest.volumeUUID ?? "none") root=\(newDest.rootName) fs=\(newDest.fileSystem)")
-                validateDevice(reason: "destination chosen")
-                completion(nil)
-            } catch {
-                store.tech(.error, "device", "prepare failed: \(error)")
-                completion((error as? DestinationSetupError)?.message ?? "Não foi possível preparar o dispositivo.")
-            }
-        }
-    }
-
-    public func forgetDestination() {
-        control.async { [self] in
-            job?.cancel.cancel(.configurationChanged)
-            let name = config.destination?.volumeName ?? "Dispositivo"
-            config.destination = nil
-            try? saveConfig()
-            device = .notConfigured
-            currentVolume = nil
-            store.record(ActivityEntry(kind: .info, result: .info, message: "\(name) deixou de ser o destino. Os arquivos no dispositivo foram mantidos."))
-            publishSoon()
-        }
-    }
-
-    /// Recreates the mirror area on the configured device when it went missing (user consent).
-    public func recreateMirrorOnDevice() {
-        control.async { [self] in
-            guard let dest = config.destination, case .problem(.markerMissing) = device, let vol = currentVolume else { return }
-            do {
-                guard let prepared = gate.run({ Result { try DestinationValidator.prepare(volume: vol, reuseToken: dest.token) } }) else {
-                    deviceNotResponding("recreate")
-                    return
-                }
-                var (newDest, _) = try prepared.get()
-                newDest.token = dest.token
-                config.destination = newDest
-                for f in config.folders {
-                    var s = store.stats(folderID: f.id); s.initialDone = false; store.saveStats(folderID: f.id, s)
-                }
-                try saveConfig()
-                device = .disconnected
-                store.record(ActivityEntry(kind: .info, result: .info, message: "A pasta do espelho foi criada novamente em \(dest.volumeName)."))
-                validateDevice(reason: "mirror recreated")
-            } catch {
-                store.tech(.error, "device", "recreate failed: \(error)")
-            }
-        }
-    }
-
-    public func addFolders(_ paths: [String], completion: @escaping @Sendable ([AddFolderResult]) -> Void) {
-        control.async { [self] in
-            var results: [AddFolderResult] = []
-            // A default folder other than Mirror is honored only with the device present (it is validated there);
-            // the copy is never put somewhere else than the user chose.
-            if config.destination?.defaultFolder != nil {
-                results = addRequests(paths.map { FolderRequest(path: $0) })
-                afterFolderChange()
-                completion(results)
-                return
-            }
-            for p in paths { results.append(addFolder(p, adoptExisting: nil)) }
-            afterFolderChange()
-            completion(results)
-        }
-    }
-
-    /// Answer to `needsAdoptionConsent`: reuse the existing copy (`adopt = true`) or create a separate one.
-    public func resolveAdoption(path: String, adopt: Bool, completion: @escaping @Sendable (AddFolderResult) -> Void) {
-        control.async { [self] in
-            let r = addFolder(path, adoptExisting: adopt)
-            afterFolderChange()
-            completion(r)
-        }
-    }
-
-    public func removeFolder(_ id: UUID) {
-        control.async { [self] in
-            guard let f = config.folders.first(where: { $0.id == id }) else { return }
-            if job?.folderID == id { job?.cancel.cancel(.configurationChanged) }
-            config.folders.removeAll { $0.id == id }
-            runtime[id] = nil
-            try? saveConfig()
-            store.removeIssues(folderID: id)
-            store.removeStats(folderID: id)
-            store.setMeta(Self.auditKey(id), nil)
-            store.setMeta(Self.auditDoneKey(id), nil)
-            store.setMeta(Self.allocatedKey(id), nil)
-            store.setMeta(Self.estimateKey(id), nil)
-            store.setMeta(Self.copiedKey(id), nil)
-            config.foldersUnderReview?.removeAll { $0 == id }
-            if case .ready(let ctx) = device { updateMarker(ctx) }
-            store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: f.displayName,
-                                       message: "\(f.displayName) foi removida do monitoramento. A cópia no dispositivo foi mantida."))
-            afterFolderChange()
-        }
-    }
-
-    public func setFolderPaused(_ id: UUID, _ paused: Bool) {
-        control.async { [self] in
-            guard let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
-            config.folders[i].isPaused = paused
-            try? saveConfig()
-            if paused, job?.folderID == id { job?.cancel.cancel(.userPaused) }
-            if !paused { runtime[id]?.needsFull = true }
-            store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: config.folders[i].displayName,
-                                       message: paused ? "Monitoramento de \(config.folders[i].displayName) pausado." : "Monitoramento de \(config.folders[i].displayName) retomado."))
-            publishSoon(); kick()
-        }
-    }
-
-    public func setExclusions(_ id: UUID, _ patterns: [String]) {
-        control.async { [self] in
-            guard let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
-            config.folders[i].exclusions = patterns
-            try? saveConfig()
-            if job?.folderID == id { job?.cancel.cancel(.configurationChanged) }
-            runtime[id]?.needsFull = true
-            store.tech(.info, "config", "exclusions of \(config.folders[i].displayName): \(patterns)")
-            publishSoon(); kick()
-        }
-    }
-
     public func setPaused(_ paused: Bool) {
         control.async { [self] in
             guard preferences.paused != paused else { return }
@@ -515,14 +351,14 @@ public final class MirrorService: @unchecked Sendable {
     public func confirmDeletions(_ id: UUID) {
         control.async { [self] in
             guard let held = runtime[id]?.held else { return }
+            if config.foldersUnderReview?.contains(id) == true {
+                guard commitConfig({ cfg in cfg.foldersUnderReview?.removeAll { $0 == id } }) else { return }
+                restoredFolders.remove(id)
+                store.tech(.info, "safety", "deletion review of \(id) ended: user confirmed")
+            }
             runtime[id]?.held = nil
             runtime[id]?.approvedDeletions = held.count + held.count / 10 + 10
             runtime[id]?.needsFull = true
-            if config.foldersUnderReview?.contains(id) == true {
-                config.foldersUnderReview?.removeAll { $0 == id }
-                try? saveConfig()
-                store.tech(.info, "safety", "deletion review of \(id) ended: user confirmed")
-            }
             let name = config.folders.first { $0.id == id }?.displayName ?? ""
             store.record(ActivityEntry(kind: .deletionConfirmed, result: .info, folderID: id, folderName: name,
                                        message: "Exclusão de \(held.count) itens no espelho de \(name) confirmada."))
@@ -535,7 +371,7 @@ public final class MirrorService: @unchecked Sendable {
             guard runtime[id]?.held != nil, let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
             runtime[id]?.held = nil
             config.folders[i].isPaused = true
-            try? saveConfig()
+            persistCurrentConfig()
             store.record(ActivityEntry(kind: .info, result: .info, folderID: id, folderName: config.folders[i].displayName,
                                        message: "As cópias foram mantidas e \(config.folders[i].displayName) foi pausada. Retome quando quiser."))
             publishSoon()
@@ -548,8 +384,7 @@ public final class MirrorService: @unchecked Sendable {
             guard let i = config.folders.firstIndex(where: { $0.id == id }) else { return }
             var st = stat()
             guard lstat(config.folders[i].sourcePath, &st) == 0 else { return }
-            config.folders[i].sourceInode = UInt64(st.st_ino)
-            try? saveConfig()
+            guard commitConfig({ $0.folders[i].sourceInode = UInt64(st.st_ino) }) else { return }
             runtime[id]?.sourceProblem = nil
             runtime[id]?.sourceRetryAt = nil
             runtime[id]?.needsFull = true
@@ -559,9 +394,8 @@ public final class MirrorService: @unchecked Sendable {
 
     public func setMassDeletionPolicy(_ policy: MassDeletionPolicy) {
         control.async { [self] in
-            config.massDeletion = policy
+            guard commitConfig({ $0.massDeletion = policy }) else { return }
             policyMirror.withLock { $0 = policy }
-            try? saveConfig()
             publishSoon()
         }
     }

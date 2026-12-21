@@ -4,6 +4,20 @@ import Testing
 
 @Suite("Origem antes do destino")
 struct SourceFirstSetupTests {
+    @Test("Aviso de gravação permanece até os ajustes serem salvos")
+    func saveWarning() throws {
+        let h = try ServiceHarness()
+        h.service.start()
+        h.service.drainControl()
+        let file = h.env.supportDirectory.appendingPathComponent("config.json")
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        h.service.setMassDeletionPolicy(.default)
+        #expect(h.service.currentSnapshot().startupWarning?.contains("salvar") == true)
+        try FileManager.default.removeItem(at: file)
+        h.service.setMassDeletionPolicy(.default)
+        #expect(h.service.currentSnapshot().startupWarning == nil)
+    }
+
     @Test("Adicionar origem sem dispositivo só salva a configuração; reinício preserva a escolha")
     func addSourceWithoutDestination() throws {
         let h = try ServiceHarness()

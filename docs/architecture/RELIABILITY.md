@@ -46,7 +46,10 @@ ou quando o item deixa de existir na origem. Notificação só quando um item en
   terminar sem nenhuma exclusão necessária ou (b) o usuário confirmar. A revisão fica gravada em
   `foldersUnderReview` e sobrevive a reinícios. Sem backup legível: configuração vazia, nada acontece até
   o usuário configurar de novo (o fluxo de reutilização pede consentimento).
-- Falha ao salvar a configuração: registrada no log técnico e na atividade.
+- Quando a gravação da configuração falha, o Mirror exibe um aviso e registra o erro. Autorizações,
+  mudança de destino, retomada e alterações de regras só entram em vigor após a gravação. Pausar ou
+  interromper o monitoramento tem efeito imediato. Nesse caso o serviço tenta gravar de novo a cada
+  verificação de saúde. Se o processo encerrar antes do sucesso, o último arquivo salvo continua valendo.
 - O estado em memória (escopos sujos) é descartável: a reconciliação completa na inicialização o
   reconstrói a partir do disco.
 

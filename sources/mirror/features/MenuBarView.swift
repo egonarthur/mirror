@@ -15,10 +15,10 @@ struct MenuBarView: View {
                     HStack(spacing: 6) {
                         StatusDot(kind: model.serviceUnresponsive ? .attention : snap.overall.dot, size: 6)
                         Text(Presentation.setupStep(snap) == nil ? Presentation.heroTitle(snap) : Presentation.statusTitle(snap))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(MirrorType.heading)
                     }
                     if let subtitle = Presentation.statusSubtitle(snap) {
-                        Text(subtitle).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted)
+                        Text(subtitle).font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -102,7 +102,7 @@ struct MenuBarView: View {
     }
 
     private func info(_ symbol: String, _ text: String) -> some View {
-        Label(text, systemImage: symbol).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted).lineLimit(2)
+        Label(text, systemImage: symbol).font(MirrorType.caption).foregroundStyle(MirrorPalette.muted).lineLimit(2)
     }
 }
 

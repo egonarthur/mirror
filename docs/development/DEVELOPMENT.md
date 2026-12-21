@@ -10,7 +10,7 @@ sources/mirror-core/            MirrorCore: motor, sem interface, testável isol
   models/          Configuration (config, marcador, MassDeletionPolicy), VolumeInfo, Activity (log + Issue),
                    Status (snapshots), DestinationPlans, SyncFailure (classificação de errno por lado)
   storage/         SQLiteDatabase (wrapper mínimo), MirrorStore (atividade, log técnico, pendências,
-                   estatísticas, exportação, retenção), ConfigStore (JSON atômico + .bak) e Preferences
+                   estatísticas, retenção), HistoryExport (CSV e TXT), ConfigStore (JSON atômico + .bak) e Preferences
   device-manager/  VolumeInspector (statfs + URLResourceValues), DestinationValidator (identidade, preparo,
                    marcador), DeviceGate (E/S de dispositivo com espera limitada), SystemEventsMonitor
                    (NSWorkspace), UnmountApproval (aprovação de ejeção)
@@ -19,22 +19,24 @@ sources/mirror-core/            MirrorCore: motor, sem interface, testável isol
                    SourceValidator, ExclusionMatcher (+ NameFolding)
   sync-engine/     SyncJob (SyncScope, CancellationToken, JobProgress), TreeScanner (readdir + fstatat, nunca
                    segue links), SourcePreview, Planner (diff puro por diretório), SyncRunner (um trabalho),
+                   ScopeIndex (cobertura de escopos), MoveResolver, DeletionExecutor, SyncIssueTracker,
                    DestinationOps (cópia segura, mkdir, remoção, rename, clone), RetryPolicy,
                    IntegrityAuditor (SHA-256 em streaming), FaultInjection (só testes)
-  service/         MirrorService (estado, filas control/worker, ciclo de vida, comandos), dividido por
-                   assunto em MirrorService+Folders (pastas e dispositivo), +Scheduling (eventos,
-                   agendamento, trabalhos, conferência), +Status (saúde, notificações, snapshots),
-                   +Destinations (local das cópias); HealthMonitor (decisões puras do watchdog)
+  service/         MirrorService (estado, filas control/worker, ciclo de vida e comandos)
+                   +Folders, +Device e +Destinations (pastas, dispositivo e locais das cópias)
+                   +Configuration (persistência), +Scheduling (eventos e trabalhos), +Audit (integridade)
+                   +Status (saúde, notificações e estado da interface), HealthMonitor, StatusBuilder
+                   e SyncScheduler (escolha do próximo trabalho e horário)
 sources/mirror-presentation/    MirrorPresentation: regras puras de exibição, sem E/S e sem estado;
                                 DestinationOption é a única tradução da escolha de local para o motor;
                                 SpaceAdvice decide o aviso de formato que desperdiça espaço
 sources/mirror/                 Mirror: app SwiftUI
   app/             MirrorApp (cenas), AppModel (ponte @Observable), AppDelegate (ciclo de vida,
                    notificações, login), ScreenRenderer (só DEBUG)
-  features/        uma tela por arquivo: OverviewView, FoldersView, DestinationSheets, SourceFilesView,
+  features/        OverviewView, OverviewProgress, FoldersView, DestinationSheets, SourceFilesView,
                    DevicesView, DeviceSetupView, ActivityView, SettingsView, MenuBarView
   components/      Components (formatação, selos de estado, barras de espaço), Identity (marca e glifos),
-                   WorkspaceLayout (margens, paleta, cartões, botões, progresso, avisos)
+                   WorkspaceLayout (tipografia, ícones, margens, paleta, cartões, botões, avisos), MetalProgressBar
   resources/       Info.plist (modelo; build-app.sh preenche versão e build)
 tests/mirror-core-tests/          motor, segurança, serviço, imagens de disco, simulação, desempenho
 tests/mirror-presentation-tests/  projeções de conexão, autorização, caminhos e armazenamento

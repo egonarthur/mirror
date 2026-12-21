@@ -173,6 +173,36 @@ private let diskTestsEnabled = ProcessInfo.processInfo.environment["MIRROR_DISK_
 
 @Suite("Integração com imagens de disco (hdiutil)", .serialized, .enabled(if: diskTestsEnabled))
 struct DiskImageIntegrationTests {
+    @Test("APFS: uma leitura parcial preserva a contagem até o Mac voltar a permitir acesso", .timeLimit(.minutes(2)))
+    func incompleteInventory() throws {
+        let h = try ServiceHarness()
+        let img = try DiskImage(fs: "APFS", name: "MirrorScan-\(Int.random(in: 1000...9999))", in: h.base)
+        let mount = try #require(img.mountPath)
+        defer { img.detach() }
+        h.volumes.set([mount])
+        h.write("aberta", "a")
+        h.write("privada/arquivo", "b")
+        h.service.start()
+        h.choose(mount)
+        #expect(h.add(h.source) == [.added(name: "Trabalho")])
+        h.waitFor("inventário inicial") { $0.overall == .synced && $0.folders.first?.fileCount == 2 }
+
+        let dir = h.source + "/privada"
+        let copy = mount + "/Mirror/Trabalho/privada/arquivo"
+        try #require(chmod(dir, 0) == 0)
+        defer { chmod(dir, 0o755) }
+        h.service.syncNow()
+        let partial = h.waitFor("falha de leitura") { $0.overall == .attention && $0.issues.contains { $0.kind == .sourcePermission } }
+        #expect(partial.folders.first?.fileCount == 2)
+        #expect(FileManager.default.fileExists(atPath: copy))
+
+        try #require(chmod(dir, 0o755) == 0)
+        try FileManager.default.removeItem(atPath: dir + "/arquivo")
+        h.service.syncNow()
+        h.waitFor("exclusão observada no Mac") { $0.overall == .synced && $0.folders.first?.fileCount == 1 }
+        #expect(!FileManager.default.fileExists(atPath: copy))
+    }
+
     @Test("APFS: fluxo completo, tempo real, desconexão, reconexão e impostor com o mesmo nome", .timeLimit(.minutes(3)))
     func apfsLifecycle() throws {
         let h = try ServiceHarness()

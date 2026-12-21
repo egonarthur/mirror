@@ -52,7 +52,7 @@ struct FoldersView: View {
                                 }
                             }
                             Text("Clique em uma pasta para ver o resumo e as ações.")
-                                .font(.system(size: 11)).foregroundStyle(MirrorPalette.muted)
+                                .font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
                                 .padding(.horizontal, 2)
                         }
                         .padding(.horizontal, WorkspaceLayout.inset)
@@ -123,9 +123,9 @@ private struct FolderListRow: View {
         Button(action: onSelect) {
             HStack(alignment: .center, spacing: 12) {
                 GlyphBox(glyph: .folder)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(folder.name).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    Text(subline).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted).lineLimit(1).truncationMode(.middle)
+                VStack(alignment: .leading, spacing: WorkspaceLayout.labelSpacing) {
+                    Text(folder.name).font(MirrorType.label).lineLimit(1).truncationMode(.middle)
+                    Text(subline).font(MirrorType.caption).foregroundStyle(MirrorPalette.muted).lineLimit(1).truncationMode(.middle)
                     if firstCopy, let fraction {
                         HStack(spacing: 8) {
                             MetalProgressBar(fraction: fraction, height: 4, active: false).frame(maxWidth: 260)
@@ -188,7 +188,7 @@ private struct FolderSummary: View {
             if let detail = folder.statusDetail, folder.status != .synced {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     StatusDot(kind: folder.status.dot, size: 6)
-                    Text(detail).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(MirrorType.body).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let first = device?.storage?.firstCopies[folder.id] {
@@ -224,7 +224,7 @@ private struct FolderSummary: View {
                     Label("Mais", systemImage: "ellipsis").labelStyle(.titleAndIcon)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .font(.system(size: 12))
+                .font(MirrorType.body)
                 .help("Abrir no Finder, arquivos da origem, itens ignorados e remover")
             }
             .buttonStyle(MirrorButtonStyle(compact: true))
@@ -244,7 +244,7 @@ private struct FolderSummary: View {
 
     private func fact(_ title: String, _ value: String, mono: Bool = false, help: String? = nil) -> some View {
         GridRow {
-            Text(title).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted)
+            Text(title).font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
                 .gridColumnAlignment(.leading)
             Text(value).font(.system(size: 12, design: mono ? .monospaced : .default))
                 .lineLimit(1).truncationMode(.middle)

@@ -18,8 +18,8 @@ public final class SQLiteDatabase {
 
     private var handle: OpaquePointer?
 
-    public init(path: String) throws {
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX
+    public init(path: String, readOnly: Bool = false) throws {
+        let flags = (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE) | SQLITE_OPEN_NOMUTEX
         let rc = sqlite3_open_v2(path, &handle, flags, nil)
         guard rc == SQLITE_OK else {
             let msg = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "open failed"
@@ -27,6 +27,7 @@ public final class SQLiteDatabase {
             throw SQLiteError(code: rc, message: msg)
         }
         sqlite3_busy_timeout(handle, 5000)
+        guard !readOnly else { return }
         try execute("PRAGMA journal_mode=WAL")
         try execute("PRAGMA synchronous=NORMAL")
         try execute("PRAGMA foreign_keys=ON")
@@ -54,16 +55,20 @@ public final class SQLiteDatabase {
     }
 
     public func query<T>(_ sql: String, _ params: [Value] = [], row: (Row) -> T) throws -> [T] {
+        var out: [T] = []
+        try forEachRow(sql, params) { out.append(row($0)) }
+        return out
+    }
+
+    func forEachRow(_ sql: String, _ params: [Value] = [], body: (Row) throws -> Void) throws {
         let stmt = try prepare(sql, params)
         defer { sqlite3_finalize(stmt) }
-        var out: [T] = []
         while true {
             let rc = sqlite3_step(stmt)
-            if rc == SQLITE_ROW { out.append(row(Row(stmt: stmt!))) }
-            else if rc == SQLITE_DONE { break }
-            else { throw error(rc) }
+            if rc == SQLITE_DONE { return }
+            guard rc == SQLITE_ROW else { throw error(rc) }
+            try body(Row(stmt: stmt))
         }
-        return out
     }
 
     public func transaction(_ body: () throws -> Void) throws {
@@ -77,10 +82,10 @@ public final class SQLiteDatabase {
         }
     }
 
-    private func prepare(_ sql: String, _ params: [Value]) throws -> OpaquePointer? {
+    private func prepare(_ sql: String, _ params: [Value]) throws -> OpaquePointer {
         var stmt: OpaquePointer?
         let rc = sqlite3_prepare_v2(handle, sql, -1, &stmt, nil)
-        guard rc == SQLITE_OK else { throw error(rc) }
+        guard rc == SQLITE_OK, let stmt else { throw error(rc) }
         for (i, p) in params.enumerated() {
             let idx = Int32(i + 1)
             switch p {

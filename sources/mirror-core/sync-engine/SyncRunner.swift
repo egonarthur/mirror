@@ -55,14 +55,10 @@ public final class SyncRunner {
     private(set) var dstRoot: String
 
     private var outcome = JobOutcome()
-    /// Known issues of this folder at job start (relative path → issue).
-    private var knownIssues: [String: Issue]
-    /// Areas that could not be read in this job: issues below them are neither resolved nor pruned.
-    private var unreadAreas: [String] = []
-    private var reported = Set<String>()
-    private var pendingDeletions: [(rel: String, entry: DirEntry)] = []
-    private var deferredCopies: [(rel: String, entry: DirEntry)] = []
-    private var afterDeletionCopies: [(rel: String, entry: DirEntry)] = []
+    private var issues: SyncIssueTracker
+    private var pendingDeletions: [PendingItem] = []
+    private var deferredCopies: [PendingItem] = []
+    private var afterDeletionCopies: [PendingItem] = []
     /// Directories whose content changed: rel → source mtime, to restore directory dates at the end.
     private var touchedDirs: [String: Int64] = [:]
     private var dirMtimes: [String: Int64] = [:]
@@ -96,7 +92,7 @@ public final class SyncRunner {
         self.exclusions = ExclusionMatcher(folder.exclusions)
         self.srcRoot = folder.sourcePath
         self.dstRoot = ctx.destination(of: folder)
-        self.knownIssues = Dictionary(store.issues(folderID: folder.id).map { ($0.relativePath, $0) }, uniquingKeysWith: { a, _ in a })
+        self.issues = SyncIssueTracker(store: store, folderID: folder.id)
         var fs = statfs()
         let srcType = statfs(folder.sourcePath, &fs) == 0
             ? withUnsafeBytes(of: &fs.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) } : ""
@@ -123,11 +119,10 @@ public final class SyncRunner {
     // MARK: - Entry point
 
     public func run(scopes requested: [SyncScope]) -> JobOutcome {
-        let start = Date()
+        let start = ContinuousClock.now
         let scopes = SyncScope.coalesce(requested)
         let isFull = scopes == [.full]
         ops.progress.begin(folderID: folder.id, phase: .scanning)
-        defer { outcome.durationMs = Int(Date().timeIntervalSince(start) * 1000) }
 
         do {
             try checkSourceRoot()
@@ -151,15 +146,13 @@ public final class SyncRunner {
             ops.progress.phase(.finishing)
             restoreDirectoryDates()
             ops.flushDevice()
-            // Files seen in the source. With unreadable areas it is a lower bound, which is still the honest number.
-            if isFull {
+            // A partial count must never replace the last complete inventory.
+            if isFull && scanWasClean {
                 outcome.fullScan = (scannedFiles, scannedBytes); outcome.fullScanAllocated = allocatedEstimate
                 store.tech(.info, "storage", "\(folder.displayName): files=\(scannedFiles) bytes=\(scannedBytes) allocated≈\(allocatedEstimate) unit=\(allocationUnit)")
             }
             // Issues inside processed scopes that did not happen again are resolved.
-            let keep = reported.union(knownIssues.keys.filter { path in unreadAreas.contains { area in
-                area.isEmpty || path == area || path.hasPrefix(area + "/") } })
-            let pruned = store.pruneIssues(folderID: folder.id, scopes: scopes + vanishedScopes, keeping: keep)
+            let pruned = issues.finish(scopes: scopes + vanishedScopes)
             for issue in pruned where issue.kind != .sourceVanished { logResolved(issue) }
         } catch let abort as Abort {
             switch abort {
@@ -173,6 +166,8 @@ public final class SyncRunner {
             outcome.end = .aborted(SyncFailure(.unknown, side: .destination, detail: "unexpected: \(error)"))
         }
         ops.progress.reset()
+        let elapsed = start.duration(to: .now).components
+        outcome.durationMs = Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
         return outcome
     }
 
@@ -327,7 +322,7 @@ public final class SyncRunner {
         } catch {
             if rel.isEmpty { throw Abort.sourceRoot(error) }
             scanWasClean = false
-            if error.kind != .sourceVanished { report(rel, error); unreadAreas.append(rel) }
+            if error.kind != .sourceVanished { report(rel, error); issues.protect(rel) }
             return // Subtree unknown: nothing below it is created or deleted.
         }
         var dstListing: DirListing
@@ -338,21 +333,31 @@ public final class SyncRunner {
             if !DestinationGuard.isRootAlive(ctx) { throw Abort.global(DestinationGuard.lost("listing \(dstPath)")) }
             scanWasClean = false
             report(rel, error)
-            unreadAreas.append(rel)
+            issues.protect(rel)
             return
         }
         if rel.isEmpty, let ownership = ctx.rootOwnership { ownership.filter(&srcListing, &dstListing) }
+        if !dstListing.complete {
+            scanWasClean = false
+            issues.protect(rel)
+            for u in dstListing.unreadable {
+                report(u.name.isEmpty ? rel : RelPath.join(rel, u.name), u.failure)
+            }
+            return
+        }
         if !srcListing.complete { scanWasClean = false }
         for u in srcListing.unreadable {
             let r = u.name.isEmpty ? rel : RelPath.join(rel, u.name)
             report(r, u.failure)
-            unreadAreas.append(r)
+            issues.protect(r)
         }
 
         let plan = Planner.diff(source: srcListing, destination: dstListing,
                                 context: PlanContext(caps: ctx.caps, exclusions: exclusions, directory: rel)) { side, name in
             let base = side == .source ? srcPath : dstPath
-            return try? TreeScanner.list(base + "/" + name, side: side == .source ? .source : .destination).entries
+            guard let listing = try? TreeScanner.list(base + "/" + name, side: side == .source ? .source : .destination),
+                  listing.complete else { return nil }
+            return listing.entries
         }
         scannedFiles += plan.sourceFileCount
         scannedBytes += plan.sourceBytes
@@ -389,7 +394,10 @@ public final class SyncRunner {
         for pair in plan.replaceNow {
             let childRel = RelPath.join(rel, pair.src.name)
             let ok = try perform(childRel) { try ops.remove(dstPath + "/" + pair.dst.name) }
-            guard ok else { continue }
+            guard ok else {
+                if pair.src.kind == .directory { scanWasClean = false }
+                continue
+            }
             changedHere = true
             if pair.src.kind == .directory {
                 try createDirectory(pair.src, rel: childRel)
@@ -408,6 +416,7 @@ public final class SyncRunner {
             changedHere = true
             dirMtimes[childRel] = pair.src.mtimeNs
             if ok { try processDirectory(childRel, recursive: true) }
+            else { scanWasClean = false }
         }
 
         for dir in plan.mkdirs {
@@ -482,7 +491,7 @@ public final class SyncRunner {
             try ops.makeDirectory(dstRoot + "/" + rel, mode: Planner.destinationMode(for: dir))
             outcome.dirsCreated += 1
         }
-        guard ok else { return }
+        guard ok else { scanWasClean = false; return }
         dirMtimes[rel] = dir.mtimeNs
         touchedDirs[rel] = dir.mtimeNs
         try processDirectory(rel, recursive: true)
@@ -507,9 +516,9 @@ public final class SyncRunner {
         }
         // A big file that keeps changing is not read again on every event: it waits for its scheduled retry
         // (the previous copy stays; the issue stays visible).
-        if entry.size >= Self.busyBackoffSize, let known = knownIssues[rel], known.kind == .busy,
+        if entry.size >= Self.busyBackoffSize, let known = issues[rel], known.kind == .busy,
            let next = known.nextRetry, next > Date() {
-            reported.insert(rel)
+            issues.keep(rel)
             outcome.failures += 1
             return
         }
@@ -563,35 +572,19 @@ public final class SyncRunner {
 
     private func runDeferredCopies() throws {
         guard !deferredCopies.isEmpty else { return }
-        // Candidates: big files that are about to be deleted somewhere in this folder's mirror.
-        var candidates: [Int64: [(rel: String, entry: DirEntry)]] = [:]
-        for d in pendingDeletions {
-            if d.entry.kind == .file, d.entry.size >= Self.bigFileThreshold {
-                candidates[d.entry.size, default: []].append((d.rel, d.entry))
-            } else if d.entry.kind == .directory {
-                _ = TreeScanner.countFiles(dstRoot + "/" + d.rel, bigFileThreshold: Self.bigFileThreshold, collectBig: { rel, e in
-                    candidates[e.size, default: []].append((rel, e))
-                }, relativeTo: d.rel, cancel: ops.cancel, progress: ops.progress)
-            }
-        }
-        var consumed = Set<String>()
+        var moves = MoveResolver(deletions: pendingDeletions, copies: deferredCopies, root: dstRoot, ops: ops, caps: ctx.caps)
         for item in deferredCopies {
             try checkCancelled()
-            let matches = (candidates[item.entry.size] ?? []).filter {
-                !consumed.contains($0.rel) && Planner.sameContent(item.entry, $0.entry, caps: ctx.caps)
-            }
-            let competing = deferredCopies.filter { $0.entry.size == item.entry.size && Planner.sameContent($0.entry, item.entry, caps: ctx.caps) }
-            if matches.count == 1, competing.count == 1,
-               try sameBytes(srcRoot + "/" + item.rel, dstRoot + "/" + matches[0].rel) {
-                let from = matches[0]
+            if let from = moves.uniqueMatch(for: item.entry),
+               try sameBytes(srcRoot + "/" + item.rel, dstRoot + "/" + from) {
                 let moved = try perform(item.rel) {
-                    try ops.move(dstRoot + "/" + from.rel, to: dstRoot + "/" + item.rel)
+                    try ops.move(dstRoot + "/" + from, to: dstRoot + "/" + item.rel)
                     outcome.moved += 1
                     log(.moved, rel: item.rel, size: item.entry.size,
                         message: "\(item.entry.name) foi movido para \(RelPath.parent(item.rel).isEmpty ? "a raiz da pasta" : RelPath.parent(item.rel)) no espelho.")
                 }
                 if moved {
-                    consumed.insert(from.rel)
+                    moves.consume(from)
                     touchedDirs[RelPath.parent(item.rel)] = dirMtimes[RelPath.parent(item.rel)] ?? touchedDirs[RelPath.parent(item.rel)]
                     continue
                 }
@@ -599,7 +592,7 @@ public final class SyncRunner {
             try copyItem(item.entry, rel: item.rel, isUpdate: false)
         }
         // A deleted file that was moved is no longer a deletion.
-        pendingDeletions.removeAll { $0.entry.kind != .directory && consumed.contains($0.rel) }
+        pendingDeletions.removeAll { $0.entry.kind != .directory && moves.consumed.contains($0.rel) }
     }
 
     /// Content comparison (SHA-256) before reusing an existing copy for a move. Size and date alone can coincide.
@@ -645,43 +638,31 @@ public final class SyncRunner {
             try runAfterDeletionCopies()
             return
         }
-        // Impact of the deletions, in files.
-        var counts: [Int] = []
-        var total = 0
-        for d in pendingDeletions {
-            try checkCancelled()
-            let n = d.entry.kind == .directory
-                ? TreeScanner.countFiles(dstRoot + "/" + d.rel, bigFileThreshold: .max, collectBig: { _, _ in }, relativeTo: d.rel,
-                                         cancel: ops.cancel, progress: ops.progress)
-                : 1
-            counts.append(n)
-            total += n
-        }
-        // Size of the mirror as seen by this job, including the files inside the directories to delete
-        // (they are part of the mirror). Never depends on the local history alone, which may be lost.
-        let insideDeletedDirs = zip(pendingDeletions, counts).reduce(0) { $0 + ($1.0.entry.kind == .directory ? $1.1 : 0) }
-        let mirrorCount = max(mirrorFiles + insideDeletedDirs, store.stats(folderID: folder.id).fileCount)
-        if total > approvedDeletions, policy.requiresConfirmation(deleting: total, mirrorFileCount: mirrorCount) {
+        let executor = DeletionExecutor(root: dstRoot, ops: ops)
+        let impact = try executor.measure(pendingDeletions, visibleFiles: mirrorFiles,
+                                          previousFiles: store.stats(folderID: folder.id).fileCount,
+                                          checkCancelled: checkCancelled)
+        let total = impact.total
+        if total > approvedDeletions, policy.requiresConfirmation(deleting: total, mirrorFileCount: impact.mirrorCount) {
             outcome.heldDeletion = HeldDeletion(folderID: folder.id, count: total,
                                                 examples: Array(pendingDeletions.prefix(5).map(\.rel)))
             log(.deletionHeld, result: .info, rel: nil,
                 message: "\(total) itens deixariam de existir no espelho de \(folder.displayName). As exclusões aguardam sua confirmação.")
-            store.tech(.warning, "safety", "mass deletion held: \(total) files of \(mirrorCount) in \(folder.displayName)")
+            store.tech(.warning, "safety", "mass deletion held: \(total) files of \(impact.mirrorCount) in \(folder.displayName)")
             return
         }
-        for (i, d) in pendingDeletions.enumerated() {
-            let path = dstRoot + "/" + d.rel
-            try perform(d.rel) {
-                try ops.remove(path)
-                outcome.deleted += counts[i]
-                if d.entry.kind == .directory {
-                    log(.dirDeleted, rel: d.rel, message: "Pasta \(d.entry.name) foi excluída do espelho (\(counts[i]) arquivo\(counts[i] == 1 ? "" : "s")).")
-                } else {
-                    log(.deleted, rel: d.rel, size: d.entry.size, message: "\(d.entry.name) foi excluído do espelho.")
-                }
+        try executor.execute(impact, perform: { path, remove in
+            try perform(path, remove)
+        }, didRemove: { item, count in
+            outcome.deleted += count
+            if item.entry.kind == .directory {
+                log(.dirDeleted, rel: item.rel, message: "Pasta \(item.entry.name) foi excluída do espelho (\(count) arquivo\(count == 1 ? "" : "s")).")
+            } else {
+                log(.deleted, rel: item.rel, size: item.entry.size, message: "\(item.entry.name) foi excluído do espelho.")
             }
-            touchedDirs[RelPath.parent(d.rel)] = dirMtimes[RelPath.parent(d.rel)] ?? touchedDirs[RelPath.parent(d.rel)]
-        }
+            let parent = RelPath.parent(item.rel)
+            touchedDirs[parent] = dirMtimes[parent] ?? touchedDirs[parent]
+        })
         try runAfterDeletionCopies()
     }
 
@@ -714,9 +695,7 @@ public final class SyncRunner {
             return
         }
         outcome.failures += 1
-        reported.insert(rel)
-        let (change, issue) = store.upsertIssue(folderID: folder.id, relativePath: rel, failure: failure)
-        knownIssues[rel] = issue
+        let (change, issue) = issues.record(rel, failure)
         store.tech(failure.kind == .busy ? .info : .warning, "sync", "\(folder.displayName)/\(rel): \(failure)")
         if change != .repeated {
             outcome.newIssues.append(issue)
@@ -727,9 +706,7 @@ public final class SyncRunner {
     }
 
     private func resolveIfKnown(_ rel: String) {
-        guard knownIssues[rel] != nil, !reported.contains(rel) else { return }
-        knownIssues[rel] = nil
-        if let issue = store.resolveIssue(folderID: folder.id, relativePath: rel) { logResolved(issue) }
+        if let issue = issues.resolve(rel) { logResolved(issue) }
     }
 
     private func logResolved(_ issue: Issue) {

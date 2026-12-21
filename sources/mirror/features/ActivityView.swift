@@ -58,6 +58,19 @@ struct ActivityView: View {
         }
     }
 
+    /// A rolling period changes its start date on every query. Keep the task identity stable.
+    private struct Selection: Hashable {
+        let period: Period
+        let folder: UUID?
+        let query: String
+        let kind: KindFilter
+        let result: ResultFilter
+    }
+
+    private var criteria: Selection {
+        Selection(period: period, folder: folderID, query: query, kind: kindFilter, result: resultFilter)
+    }
+
     private var filter: ActivityFilter {
         ActivityFilter(from: period.from, folderID: folderID, fileQuery: query, kinds: kindFilter.kinds, results: resultFilter.results, limit: 2000)
     }
@@ -101,12 +114,15 @@ struct ActivityView: View {
             .background(MirrorPalette.canvas)
             .tint(MirrorPalette.accent)
         }
-        .task(id: filter) { reload() }
+        .task(id: criteria) {
+            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
+            if !Task.isCancelled { reload() }
+        }
         .task {
             // Live refresh while visible on screen (not while the window is minimized, hidden or covered).
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
-                if model.interfaceVisible && !loading { reload() }
+                if !Task.isCancelled && model.interfaceVisible && !loading { reload() }
             }
         }
     }
@@ -239,6 +255,7 @@ struct ActivityView: View {
         if model.service == nil { entries = model.previewActivities; return }
         #endif
         guard let store = model.service?.store else { return }
+        let requested = criteria
         let f = filter
         let token = UUID()
         requestID = token
@@ -246,7 +263,7 @@ struct ActivityView: View {
         Task.detached(priority: .userInitiated) {
             let rows = store.activities(f)
             await MainActor.run {
-                guard requestID == token, filter == f else { return }
+                guard requestID == token, criteria == requested else { return }
                 if selection != nil && !rows.contains(where: { $0.id == selection }) { selection = nil }
                 if rows != entries { entries = rows }
                 loading = false
@@ -260,22 +277,22 @@ struct ActivityView: View {
         all.limit = 1_000_000
         let f = all
         save(name: format == .csv ? "Mirror-historico.csv" : "Mirror-historico.txt",
-             type: format == .csv ? .commaSeparatedText : .plainText) { store.export(f, format: format) }
+             type: format == .csv ? .commaSeparatedText : .plainText) { try store.export(f, format: format, to: $0) }
     }
 
     private func exportTech() {
         guard let store = model.service?.store else { return }
-        save(name: "Mirror-log-tecnico.txt", type: .plainText) { store.exportTechLog() }
+        save(name: "Mirror-log-tecnico.txt", type: .plainText) { try store.exportTechLog(to: $0) }
     }
 
-    private func save(name: String, type: UTType, content: @escaping @Sendable () -> String) {
+    private func save(name: String, type: UTType, write: @escaping @Sendable (URL) throws -> Void) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
         panel.allowedContentTypes = [type]
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             Task.detached(priority: .userInitiated) {
-                do { try content().write(to: url, atomically: true, encoding: .utf8) }
+                do { try write(url) }
                 catch { await MainActor.run { model.alertMessage = "Não foi possível exportar: \(error.localizedDescription)" } }
             }
         }

@@ -41,7 +41,7 @@ public extension Presentation {
         }
         if let p = snapshot.progress { return .transfer(items: p.itemsDone, bytes: p.bytesDone + p.bytesInFlight) }
         switch snapshot.overall {
-        case .synced, .partial, .waitingFile, .paused: return .complete(files: snapshot.syncedFileCount)
+        case .synced where snapshot.folders.allSatisfy({ $0.status == .synced }): return .complete(files: snapshot.syncedFileCount)
         default: return .unknown
         }
     }
@@ -59,7 +59,7 @@ public extension Presentation {
         case .initialCopy: return "Realizando a primeira cópia"
         case .syncing: return "Sincronizando arquivos"
         case .preparing: return "Verificando alterações"
-        case .synced: return "Tudo sincronizado"
+        case .synced: return snapshot.folders.contains { $0.isPaused } ? "Pastas ativas sincronizadas" : "Tudo sincronizado"
         case .paused: return "Sincronização pausada"
         case .waitingFile: return "Aguardando um arquivo"
         case .changing: return "Pasta em alteração contínua"
@@ -73,10 +73,10 @@ public extension Presentation {
     static func heroSubtitle(_ snapshot: StatusSnapshot) -> String {
         switch snapshot.overall {
         case .initialCopy: return "Copiando suas pastas para o dispositivo pela primeira vez."
-        case .syncing: return "Atualizando suas réplicas locais."
+        case .syncing: return "Copiando as alterações do Mac para o dispositivo."
         case .preparing: return "Comparando suas pastas com o dispositivo."
-        case .synced: return "Suas réplicas estão atualizadas. O monitoramento continua ativo."
-        case .paused: return "Suas cópias permanecem intactas. Retome quando desejar."
+        case .synced: return "As alterações no Mac são espelhadas automaticamente."
+        case .paused: return "Ao retomar, o espelho seguirá as alterações feitas no Mac."
         case .waitingFile: return "Um arquivo ainda está sendo salvo no Mac. A cópia continua em seguida."
         case .waitingDevice: return "Reconecte o dispositivo para continuar de onde parou."
         default: return snapshot.message

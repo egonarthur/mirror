@@ -146,7 +146,7 @@ private struct ConsentToggle: View {
                 Label("Esta pasta já tem \(Fmt.count(n)) \(n == 1 ? "item" : "itens") que não \(n == 1 ? "foi copiado" : "foram copiados") pelo Mirror.",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.callout.weight(.semibold)).foregroundStyle(MirrorPalette.caution)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: WorkspaceLayout.labelSpacing) {
                     Text("Se você continuar, o Mirror passa a **gerenciar** \(p.displayPath) como espelho da pasta do Mac:")
                     Text("• o conteúdo dela será mantido igual ao da origem;")
                     Text("• arquivos dela que não existem na origem poderão ser excluídos;")

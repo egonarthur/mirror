@@ -1,10 +1,27 @@
 import SwiftUI
 
-// MARK: - Identity (1.4.0): monochrome, hairlines, metal progress. Mirrors the reference concept "Essencial".
+// MARK: - Shared typography and layout
+
+enum MirrorType {
+    static let title = Font.system(size: 22, weight: .semibold)
+    static let heading = Font.system(size: 13, weight: .semibold)
+    static let label = Font.system(size: 13, weight: .medium)
+    static let body = Font.system(size: 12)
+    static let caption = Font.system(size: 11)
+}
+
+enum IconSize {
+    static let inline: CGFloat = 14
+    static let row: CGFloat = 16
+    static let summary: CGFloat = 20
+}
+
 
 enum WorkspaceLayout {
     /// One margin for every page: header, cards and lists line up on the same edge.
     static let inset: CGFloat = 28
+    static let rowSpacing: CGFloat = 12
+    static let labelSpacing: CGFloat = 3
     /// Space between groups on a page.
     static let gap: CGFloat = 22
     /// Inner horizontal padding of card rows.
@@ -76,6 +93,7 @@ struct Hairline: View {
 
 enum Motion {
     /// Hover and small state changes.
+    static let progressInterval: TimeInterval = 1.0 / 30
     static let hover = Animation.easeOut(duration: 0.18)
     /// Expanding and collapsing, moving the selection: a soft spring without bounce.
     static let expand = Animation.spring(response: 0.5, dampingFraction: 0.92)
@@ -109,10 +127,10 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 22, weight: .semibold)).tracking(-0.85)
+                Text(title).font(MirrorType.title).tracking(-0.85)
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(MirrorPalette.muted)
+                    Text(subtitle).font(MirrorType.body).foregroundStyle(MirrorPalette.muted)
                 }
             }
             Spacer(minLength: 8)
@@ -129,13 +147,13 @@ extension PageHeader where Trailing == EmptyView {
     }
 }
 
-/// Bordered 31 pt square holding a line glyph, as in the reference's list rows.
+/// Bordered icon for list rows.
 struct GlyphBox: View {
     var glyph: MirrorGlyph.Name
     var size: CGFloat = 31
     var tint: Color = MirrorPalette.muted
     var body: some View {
-        MirrorGlyph(glyph, size: 16)
+        MirrorGlyph(glyph, size: IconSize.row)
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tint == MirrorPalette.muted ? MirrorPalette.line : tint.opacity(0.5)))
@@ -154,7 +172,7 @@ struct WorkspaceEmptyState: View {
                 .font(.system(size: 14, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
             Text(message)
-                .font(.system(size: 12))
+                .font(MirrorType.body)
                 .foregroundStyle(MirrorPalette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -184,10 +202,10 @@ struct Card<Content: View, Trailing: View>: View {
         VStack(alignment: .leading, spacing: 9) {
             if let title {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).tracking(-0.2)
+                    Text(title).font(MirrorType.heading).tracking(-0.2)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
-                    trailing.font(.system(size: 11)).foregroundStyle(MirrorPalette.muted)
+                    trailing.font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
                 }
                 .padding(.horizontal, 2)
             }
@@ -325,7 +343,7 @@ struct ArrowLinkStyle: ButtonStyle {
                 configuration.label
                 MirrorGlyph(.arrow, size: 15).offset(x: hover ? 3 : 0)
             }
-            .font(.system(size: 12))
+            .font(MirrorType.body)
             .foregroundStyle(hover ? MirrorPalette.text : MirrorPalette.text.opacity(0.85))
             .opacity(configuration.isPressed ? 0.6 : 1)
             .contentShape(Rectangle())
@@ -400,84 +418,6 @@ struct StatusDot: View {
     }
 }
 
-// MARK: - Progress
-
-/// Metal progress bar of the reference: gradient fill, bright end cap, light sweep while copying.
-/// A nil fraction while active draws a moving segment instead of an invented percentage.
-struct MetalProgressBar: View {
-    var fraction: Double?
-    var height: CGFloat = 10
-    var active = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3).fill(MirrorPalette.track)
-                if let fraction {
-                    let fill = max(fraction > 0 ? 3 : 0, w * min(1, max(0, fraction)))
-                    let done = fraction >= 0.9999
-                    RoundedRectangle(cornerRadius: 3).fill(done ? MirrorPalette.metalDone : MirrorPalette.metal)
-                        .frame(width: fill)
-                        .overlay(alignment: .trailing) {
-                            if fraction > 0 { Rectangle().fill(done ? MirrorPalette.success : MirrorPalette.text).frame(width: 2) }
-                        }
-                        .overlay { if active && !reduceMotion { Sweep().clipShape(RoundedRectangle(cornerRadius: 3)) } }
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
-                        .animation(.easeOut(duration: 0.6), value: fraction)
-                } else if active {
-                    Indeterminate(width: w, reduceMotion: reduceMotion)
-                }
-            }
-        }
-        .frame(height: height)
-        .accessibilityElement()
-        .accessibilityLabel("Progresso")
-        .accessibilityValue(fraction.map { "\(Int(($0 * 100).rounded(.down))) por cento" } ?? (active ? "Em andamento" : "Sem dados"))
-    }
-
-    private struct Sweep: View {
-        var body: some View {
-            TimelineView(.animation) { context in
-                let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.7) / 2.7
-                GeometryReader { geo in
-                    LinearGradient(colors: [.clear, .white.opacity(0.4), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: geo.size.width * 0.38)
-                        .offset(x: geo.size.width * (-0.45 + 1.6 * easeInOut(t)))
-                }
-            }
-            .allowsHitTesting(false)
-        }
-        private func easeInOut(_ t: Double) -> Double { t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2 }
-    }
-
-    /// No known total: a segment glides across the whole track and back, so the bar never looks stuck.
-    private struct Indeterminate: View {
-        var width: CGFloat
-        var reduceMotion: Bool
-        var body: some View {
-            let segment = width * 0.3
-            if reduceMotion {
-                RoundedRectangle(cornerRadius: 3).fill(MirrorPalette.metal).frame(width: segment)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            } else {
-                TimelineView(.animation) { context in
-                    let cycle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.6) / 2.6
-                    let t = cycle < 0.5 ? cycle * 2 : (1 - cycle) * 2
-                    let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
-                    RoundedRectangle(cornerRadius: 3).fill(MirrorPalette.metal)
-                        .frame(width: segment)
-                        .offset(x: (width - segment) * eased)
-                        .frame(width: width, alignment: .leading)
-                }
-                .frame(width: width, alignment: .leading)
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-            }
-        }
-    }
-}
-
 // MARK: - Notices
 
 /// Bordered notice with a coloured left rule: amber for adjustments, red for errors, grey for information.
@@ -502,9 +442,9 @@ struct NoticeBox<Actions: View>: View {
         HStack(alignment: .center, spacing: 12) {
             MirrorGlyph(glyph, size: 17).foregroundStyle(color)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(MirrorType.heading).fixedSize(horizontal: false, vertical: true)
                 if let message, !message.isEmpty {
-                    Text(message).font(.system(size: 12)).foregroundStyle(MirrorPalette.muted).fixedSize(horizontal: false, vertical: true)
+                    Text(message).font(MirrorType.body).foregroundStyle(MirrorPalette.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)

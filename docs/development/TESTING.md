@@ -98,3 +98,13 @@ Revisão manual da seleção de dispositivo (cenário `setup-connected`, dois vo
 3. Selecionar o primeiro e depois o segundo deixa só o segundo marcado.
 4. Retirar o volume selecionado da lista e restabelecê-la deixa a seleção vazia.
 5. Abrir a confirmação e cancelar não autoriza nenhum dispositivo.
+
+## Regressões da refatoração de dezembro de 2026
+
+`scripts/test.sh --filter RefactoringTests` cobre a comparação do índice com as regras diretas,
+limite de eventos, prioridade do agendador, atualização de estatísticas e pendências, reversão
+de transação interrompida, proteção de arquivos de exportação e persistência de pausa.
+
+Para medir o agrupamento, a limpeza e o custo da interface em release, use
+`MIRROR_BENCH=1 scripts/test.sh -c release --filter 'eventBatch|issueBatch|statusScaling'`.
+A [comparação completa](REFATORACAO-2026-12-21.md) inclui as medições em imagens APFS.

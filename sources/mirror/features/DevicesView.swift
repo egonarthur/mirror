@@ -109,7 +109,7 @@ struct DevicesView: View {
                     } label: {
                         HStack {
                             Text(showTechnical ? "Ocultar detalhes" : "Formato, identificador e localização")
-                                .font(.system(size: 12))
+                                .font(MirrorType.body)
                                 .foregroundStyle(MirrorPalette.muted)
                             Spacer()
                             Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
@@ -151,7 +151,7 @@ struct DevicesView: View {
                 MirrorGlyph(.drive, size: 34, lineWidth: 1.2).foregroundStyle(MirrorPalette.text)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.volume?.name ?? device.name).font(.system(size: 17, weight: .semibold)).tracking(-0.4)
-                    Text(formatLine(device)).font(.system(size: 11)).foregroundStyle(MirrorPalette.muted)
+                    Text(formatLine(device)).font(MirrorType.caption).foregroundStyle(MirrorPalette.muted)
                 }
                 Spacer()
                 HStack(spacing: 6) {
@@ -169,7 +169,7 @@ struct DevicesView: View {
                 if device.isConnected, let volume = device.volume {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(Fmt.bytes(volume.availableCapacity)).font(.system(size: 28, weight: .medium)).tracking(-1)
-                        Text("disponíveis de \(Fmt.bytes(volume.totalCapacity))").font(.system(size: 12)).foregroundStyle(MirrorPalette.muted)
+                        Text("disponíveis de \(Fmt.bytes(volume.totalCapacity))").font(MirrorType.body).foregroundStyle(MirrorPalette.muted)
                     }
                     .monospacedDigit()
                     if let storage = device.storage { StorageBar(storage: storage) }
@@ -177,7 +177,7 @@ struct DevicesView: View {
                 } else {
                     Text(model.snapshot.deviceEjected ? "Ejetado com segurança. Conecte-o para continuar de onde parou."
                                                        : "Conecte o dispositivo para ver o espaço disponível.")
-                        .font(.system(size: 12)).foregroundStyle(MirrorPalette.muted)
+                        .font(MirrorType.body).foregroundStyle(MirrorPalette.muted)
                 }
             }
             .padding(18)

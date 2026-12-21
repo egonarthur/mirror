@@ -41,6 +41,18 @@ struct OverviewTests {
         #expect(Presentation.meter(snap) == .complete(files: 42))
     }
 
+    @Test("Pausa e pendências não aparecem como 100%")
+    func incomplete() {
+        for status in [OverallStatus.paused, .partial, .waitingFile, .preparing, .attention] {
+            #expect(Presentation.meter(snapshot(status)).fraction == nil)
+        }
+        var snap = snapshot()
+        snap.folders[0].status = .paused
+        snap.folders[0].isPaused = true
+        #expect(Presentation.meter(snap).fraction == nil)
+        #expect(Presentation.heroTitle(snap) != "Tudo sincronizado")
+    }
+
     @Test("Dispositivo ausente nunca aparece como cópia completa")
     func absentDevice() {
         let snap = snapshot(.waitingDevice, connected: false)

@@ -151,3 +151,63 @@ struct Benchmarks {
     }
 }
 
+
+extension Benchmarks {
+    @Test func eventBatch() {
+        for count in [1_000, 5_000] {
+            let dirty = Set((0..<count).map { SyncScope(path: "projetos/build/modulo-\($0)", recursive: true) })
+            let scopes = Array(dirty)
+            var samples = [Double]()
+            for _ in 0..<3 {
+                let start = ProcessInfo.processInfo.systemUptime
+                let remaining = MirrorService.remainingDirty(dirty, after: scopes)
+                let reduced = SyncScope.coalesce(scopes)
+                samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                #expect(remaining.isEmpty && reduced.count == count)
+            }
+            Self.report(String(format: "scopes=%d median_ms=%.2f", count, samples.sorted()[1]))
+        }
+    }
+
+    @Test func issueBatch() throws {
+        let s = try Sandbox()
+        for i in 0..<2000 {
+            _ = s.store.upsertIssue(folderID: s.folder.id, relativePath: "file-\(i)",
+                                    failure: SyncFailure(.busy, side: .source, detail: "benchmark"))
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        let resolved = s.store.pruneIssues(folderID: s.folder.id, scopes: [.full], keeping: [])
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        #expect(resolved.count == 2000)
+        Self.report(String(format: "issues=2000 prune_ms=%.2f", elapsed * 1000))
+    }
+
+    /// Measure status assembly alone, without a connected volume or new filesystem events.
+    @Test func statusScaling() throws {
+        for count in [1, 10, 100] {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+            defer { try? fm.removeItem(at: dir) }
+            let defaults = try #require(UserDefaults(suiteName: dir.path + "/prefs"))
+            defer { defaults.synchronize() }
+            let folders = (0..<count).map {
+                FolderMapping(sourcePath: dir.path + "/src/\($0)", sourceInode: 1, destinationName: "f\($0)")
+            }
+            let env = MirrorService.Environment(supportDirectory: dir, preferences: Preferences(defaults: defaults),
+                                                observeSystemEvents: false, watchFiles: false, volumes: { [] })
+            try ConfigStore(directory: env.supportDirectory).save(AppConfig(folders: folders))
+            let service = try MirrorService(environment: env)
+            service.start()
+            defer { service.stop() }
+            try #require(service.currentSnapshot().folders.count == count)
+            var samples: [Double] = []
+            for _ in 0..<5 {
+                let start = ProcessInfo.processInfo.systemUptime
+                for _ in 0..<200 { _ = service.currentSnapshot() }
+                samples.append((ProcessInfo.processInfo.systemUptime - start) * 1000 / 200)
+            }
+            Self.report(String(format: "folders=%d status_ms=%.4f", count, samples.sorted()[2]))
+        }
+    }
+}
