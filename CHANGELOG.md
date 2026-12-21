@@ -2,6 +2,13 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.6 — 2026-12-21 (transição entre abas)
+
+- O destaque da barra lateral desliza por trás dos ícones e dos títulos. O realce ao passar
+  o ponteiro acompanha a navegação sem mudar a seleção.
+- A página anterior desaparece antes de a próxima ficar legível. Clicar de novo na aba ativa
+  mantém o conteúdo no lugar. Com Reduzir Movimento, a troca é imediata.
+
 ## 1.6.5 — 2026-12-21 (interações e navegação)
 
 - A Visão geral ajusta o ritmo do contador, reduz a cintilação dos nomes e troca a seta por um

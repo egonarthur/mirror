@@ -1,7 +1,7 @@
 # Guia do Mirror — instalação e uso
 
 Para quem vai instalar e usar o Mirror. Não é preciso Terminal nem saber programar.
-Válido para a versão 1.6.5.
+Válido para a versão 1.6.6.
 
 O Mirror mantém uma cópia fiel de pastas do Mac em um dispositivo externo (SSD, HD, pen-drive). O Mac
 é sempre a fonte: o que muda no Mac é copiado para o dispositivo, nunca o contrário.

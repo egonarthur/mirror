@@ -111,7 +111,17 @@ enum Motion {
     static let hover = Animation.easeOut(duration: 0.18)
     /// Expanding and collapsing, moving the selection: a soft spring without bounce.
     static let expand = Animation.spring(response: 0.5, dampingFraction: 0.92)
-    /// Switching pages.
+    /// Give the outgoing title time to clear before the next one becomes legible.
+    static let navigation = Animation.smooth(duration: 0.36)
+    static var pageTransition: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 6))
+                .animation(.timingCurve(0.22, 0.7, 0.25, 1, duration: 0.27).delay(0.105)),
+            removal: .opacity.animation(.easeInOut(duration: 0.115))
+        )
+    }
+
+    /// Short fades within a page.
     static let page = Animation.easeOut(duration: 0.24)
 }
 

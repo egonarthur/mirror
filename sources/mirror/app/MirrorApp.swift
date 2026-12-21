@@ -77,7 +77,7 @@ struct RootView: View {
                             .frame(width: WorkspaceLayout.sidebar)
                         Hairline(vertical: true)
                         ZStack {
-                            Group {
+                            ZStack(alignment: .top) {
                                 if let request = model.addRequest, model.section == request.section {
                                     AddFoldersDestinationView(request: request, preview: destinationPreview)
                                 } else {
@@ -91,9 +91,10 @@ struct RootView: View {
                                 }
                             }
                             .id(pageKey)
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
+                            .transition(motionPaused ? .identity : Motion.pageTransition)
                         }
-                        .animation(Motion.page, value: pageKey)
+                        .animation(motionPaused ? nil : Motion.navigation, value: pageKey)
+                        .clipped()
                         .frame(maxWidth: WorkspaceLayout.width, maxHeight: .infinity, alignment: .top)
                         .overlay(alignment: .leading) { Hairline(vertical: true) }
                         .overlay(alignment: .trailing) { Hairline(vertical: true) }
@@ -134,9 +135,17 @@ struct RootView: View {
 
 }
 
+/// Resolve both highlights in the sidebar's coordinates, behind every row and group title.
+private struct SidebarBounds: PreferenceKey {
+    static let defaultValue: [AppSection: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [AppSection: Anchor<CGRect>], nextValue: () -> [AppSection: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 private struct Sidebar: View {
     @Environment(AppModel.self) private var model
-    @Namespace private var selection
+    @State private var hovered: AppSection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -145,7 +154,28 @@ private struct Sidebar: View {
             Spacer(minLength: 12)
             SidebarDevice()
         }
-        .animation(Motion.expand, value: model.section)
+        .backgroundPreferenceValue(SidebarBounds.self) { bounds in
+            GeometryReader { geometry in
+                if let hovered, hovered != model.section, let anchor = bounds[hovered] {
+                    let frame = geometry[anchor]
+                    RoundedRectangle(cornerRadius: 5).fill(MirrorPalette.hover.opacity(0.8))
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                }
+                if let anchor = bounds[model.section] {
+                    let frame = geometry[anchor]
+                    RoundedRectangle(cornerRadius: 5).fill(MirrorPalette.active)
+                        .overlay(alignment: .leading) { Rectangle().fill(MirrorPalette.text).frame(width: 2) }
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .animation(Motion.navigation, value: model.section)
+        .animation(Motion.hover, value: hovered)
         .padding(.horizontal, 10)
         .padding(.top, 14)
         .padding(.bottom, 12)
@@ -160,7 +190,12 @@ private struct Sidebar: View {
                 .foregroundStyle(MirrorPalette.dim)
                 .padding(.horizontal, 9).padding(.top, 8).padding(.bottom, 2)
             ForEach(sections) { section in
-                SidebarItem(section: section, badge: badge(for: section), selection: selection)
+                SidebarItem(section: section, badge: badge(for: section), hover: hovered == section)
+                    .anchorPreference(key: SidebarBounds.self, value: .bounds) { [section: $0] }
+                    .onHover { inside in
+                        if inside { hovered = section }
+                        else if hovered == section { hovered = nil }
+                    }
             }
         }
         .padding(.bottom, 10)
@@ -178,12 +213,11 @@ private struct SidebarItem: View {
     @Environment(AppModel.self) private var model
     var section: AppSection
     var badge: Int
-    var selection: Namespace.ID
-    @State private var hover = false
+    var hover: Bool
 
     var body: some View {
         let current = model.section == section
-        Button { model.section = section } label: {
+        Button { if !current { model.section = section } } label: {
             HStack(spacing: 9) {
                 MirrorGlyph(section.glyph, size: IconSize.row)
                     .scaleEffect(current ? 1 : 0.94)
@@ -200,23 +234,9 @@ private struct SidebarItem: View {
             }
             .foregroundStyle(current || hover ? MirrorPalette.text : MirrorPalette.muted)
             .padding(.horizontal, 10).padding(.vertical, 9)
-            .background {
-                ZStack(alignment: .leading) {
-                    if hover && !current {
-                        RoundedRectangle(cornerRadius: 5).fill(MirrorPalette.hover.opacity(0.8)).transition(.opacity)
-                    }
-                    if current {
-                        RoundedRectangle(cornerRadius: 5).fill(MirrorPalette.active)
-                            .overlay(alignment: .leading) { Rectangle().fill(MirrorPalette.text).frame(width: 2) }
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
-                            .matchedGeometryEffect(id: "current", in: selection)
-                    }
-                }
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { inside in withAnimation(Motion.hover) { hover = inside } }
         .animation(Motion.hover, value: badge)
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityValue(badge > 0 ? "\(badge) precisam de atenção" : "")
