@@ -133,7 +133,7 @@ private struct FlowEnd: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MirrorGlyph(glyph, size: glyphSize, lineWidth: 1.05)
+            MirrorGlyph(glyph, size: glyphSize)
                 .frame(height: 65)
             Text(title).font(MirrorType.label).lineLimit(1).truncationMode(.middle)
                 .minimumScaleFactor(0.85).help(title)

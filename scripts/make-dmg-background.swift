@@ -1,9 +1,6 @@
-// Background of the installer window, in the app's identity: off-white canvas, hairlines, a metal arrow
-// (the progress-bar gradient) and a short caption. Finder draws the real, draggable icons and their names
-// over this image; the canvas stays light so those names (drawn in dark text) remain readable.
 import AppKit
 
-let size = NSSize(width: 540, height: 235)
+let size = NSSize(width: 560, height: 320)
 let canvas = NSRect(origin: .zero, size: size)
 let bitmap = NSBitmapImageRep(
     bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
@@ -14,49 +11,44 @@ bitmap.size = size
 let graphics = NSGraphicsContext(bitmapImageRep: bitmap)!
 NSGraphicsContext.current = graphics
 
-func gray(_ hex: Int, _ alpha: CGFloat = 1) -> NSColor {
-    NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
-}
-
-// Canvas: the app's light background, with soft light at the center (the logo's glow).
-gray(0xF7F7F7).setFill()
+// Keep Finder's draggable items and their labels on a light, uncluttered surface.
+NSColor(white: 0.97, alpha: 1).setFill()
 canvas.fill()
-// Icons sit 112 pt below the top edge (Finder's offset included).
-let center = NSPoint(x: size.width / 2, y: size.height - 112)
-NSGradient(colors: [gray(0xFFFFFF, 0.9), gray(0xF7F7F7, 0)])!
-    .draw(fromCenter: center, radius: 0, toCenter: center, radius: 230, options: [])
 
-// Arrow: a hairline track with the metal gradient, as the progress bars in the app.
-let start = center.x - 34, end = center.x + 34
-let track = NSBezierPath(roundedRect: NSRect(x: start, y: center.y - 1, width: end - start, height: 2), xRadius: 1, yRadius: 1)
-NSGradient(colors: [gray(0x777777, 0.35), gray(0x202020)])!.draw(in: track, angle: 0)
-let head = NSBezierPath()
-head.move(to: NSPoint(x: end - 9, y: center.y + 8))
-head.line(to: NSPoint(x: end, y: center.y))
-head.line(to: NSPoint(x: end - 9, y: center.y - 8))
-head.lineWidth = 2
-head.lineCapStyle = .round
-head.lineJoinStyle = .round
-gray(0x202020).setStroke()
-head.stroke()
+// Enlarge the actual icon across the header, cropping out its rounded tile edges.
+let header = NSRect(x: 0, y: 204, width: size.width, height: 116)
+let icon = NSImage(contentsOfFile: CommandLine.arguments[2])!
+NSColor(srgbRed: 0.105, green: 0.105, blue: 0.105, alpha: 1).setFill()
+header.fill()
+NSGraphicsContext.saveGraphicsState()
+NSRect(x: 320, y: header.minY, width: 240, height: header.height).clip()
+icon.draw(in: NSRect(x: 272, y: 94, width: 336, height: 336),
+          from: .zero, operation: .sourceOver, fraction: 0.27)
+NSGraphicsContext.restoreGraphicsState()
 
-// Hairline and caption at the bottom.
-gray(0x000000, 0.08).setFill()
-NSRect(x: 28, y: 52, width: size.width - 56, height: 0.5).fill()
-let caption = NSAttributedString(string: "Arraste o Mirror para Aplicativos", attributes: [
-    .font: NSFont.systemFont(ofSize: 11, weight: .regular),
-    .foregroundColor: gray(0x6E6E6E),
-    .kern: 0.1,
-])
-let captionSize = caption.size()
-caption.draw(at: NSPoint(x: (size.width - captionSize.width) / 2, y: 26))
-let note = NSAttributedString(string: "LOCAL · OFFLINE", attributes: [
-    .font: NSFont.systemFont(ofSize: 8.5, weight: .medium),
-    .foregroundColor: gray(0x9A9A9A),
-    .kern: 1.2,
-])
-note.draw(at: NSPoint(x: (size.width - note.size().width) / 2, y: 12))
+func label(_ text: String, y: CGFloat, font: NSFont, white: CGFloat, kern: CGFloat) {
+    let line = NSAttributedString(string: text, attributes: [
+        .font: font, .foregroundColor: NSColor(white: white, alpha: 1), .kern: kern
+    ])
+    line.draw(at: NSPoint(x: 32, y: y))
+}
+label("mirror", y: 254, font: .systemFont(ofSize: 34, weight: .medium), white: 1, kern: -1.1)
+label("Arraste o Mirror para a pasta Aplicativos.", y: 231,
+      font: .systemFont(ofSize: 14), white: 0.83, kern: 0)
+
+// Finder adds 23 pt to the icon positions in make-dmg.sh.
+let center = NSPoint(x: size.width / 2, y: size.height - 208)
+let arrow = NSBezierPath()
+arrow.move(to: NSPoint(x: center.x - 36, y: center.y))
+arrow.line(to: NSPoint(x: center.x + 36, y: center.y))
+arrow.move(to: NSPoint(x: center.x + 25, y: center.y + 11))
+arrow.line(to: NSPoint(x: center.x + 36, y: center.y))
+arrow.line(to: NSPoint(x: center.x + 25, y: center.y - 11))
+arrow.lineWidth = 3
+arrow.lineCapStyle = .round
+arrow.lineJoinStyle = .round
+NSColor(white: 0.2, alpha: 1).setStroke()
+arrow.stroke()
 
 try bitmap.representation(using: .tiff, properties: [.compressionMethod: NSBitmapImageRep.TIFFCompression.lzw.rawValue])!
     .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

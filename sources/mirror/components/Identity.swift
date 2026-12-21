@@ -19,10 +19,16 @@ struct MirrorGlyph: View {
 
     var body: some View {
         let scale = size / 24
-        ZStack {
-            GlyphPath(name: name, filled: false)
-                .stroke(style: StrokeStyle(lineWidth: lineWidth * scale, lineCap: .round, lineJoin: .round))
-            GlyphPath(name: name, filled: true).fill()
+        Group {
+            if size >= 30 && (name == .mac || name == .drive) {
+                HardwareIcon(name: name)
+            } else {
+                ZStack {
+                    GlyphPath(name: name, filled: false)
+                        .stroke(style: StrokeStyle(lineWidth: lineWidth * scale, lineCap: .round, lineJoin: .round))
+                    GlyphPath(name: name, filled: true).fill()
+                }
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -50,7 +56,7 @@ private struct GlyphPath: Shape {
             switch name {
             case .settings: dot(9, 6, 2); dot(15, 12, 2); dot(9, 18, 2)
             case .alert: dot(12, 17.2, 1.05)
-            case .drive: dot(9.05, 19, 1.0)
+            case .drive: dot(6, 16, 1)
             default: break
             }
             return path
@@ -70,11 +76,17 @@ private struct GlyphPath: Shape {
             path.addQuadCurve(to: p(3, 18), control: p(3, 20))
             path.closeSubpath()
         case .drive:
-            path.addRoundedRect(in: r(5, 2, 14, 20), cornerSize: CGSize(width: 3 * k, height: 3 * k))
-            line([(5, 16), (19, 16)]); line([(13, 19), (16, 19)])
+            path.addRoundedRect(in: r(2, 12.5, 20, 7), cornerSize: CGSize(width: 2.5 * k, height: 2.5 * k))
+            path.move(to: p(2.2, 14))
+            path.addLine(to: p(5, 6))
+            path.addQuadCurve(to: p(7, 4.5), control: p(5.5, 4.5))
+            path.addLine(to: p(17, 4.5))
+            path.addQuadCurve(to: p(19, 6), control: p(18.5, 4.5))
+            path.addLine(to: p(21.8, 14))
+            line([(14, 16), (18, 16)])
         case .mac:
-            path.addRoundedRect(in: r(3, 4, 18, 13), cornerSize: CGSize(width: 2 * k, height: 2 * k))
-            line([(1, 20), (23, 20), (21, 17), (3, 17)], close: true)
+            path.addRoundedRect(in: r(3, 5, 18, 13), cornerSize: CGSize(width: 1.5 * k, height: 1.5 * k))
+            line([(1, 19), (23, 19)])
         case .clock:
             path.addEllipse(in: r(3, 3, 18, 18))
             line([(12, 7), (12, 12), (15, 14)])
@@ -125,21 +137,76 @@ private struct GlyphPath: Shape {
     }
 }
 
+// MARK: - Hardware
+
+/// Larger illustrations use the same silhouettes as the navigation glyphs.
+private struct HardwareIcon: View {
+    let name: MirrorGlyph.Name
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 64, y: size.height / 64)
+            let ink = MirrorPalette.text
+            let paper = MirrorPalette.canvas
+            func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ radius: CGFloat) -> Path {
+                Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: radius)
+            }
+            if name == .mac {
+                context.fill(rect(6, 11, 52, 38, 4), with: .color(ink))
+                let display = rect(8.5, 13.5, 47, 32, 1.8)
+                context.fill(display, with: .color(paper))
+                context.drawLayer { screen in
+                    screen.clip(to: display)
+                    screen.fill(display, with: .color(ink.opacity(0.1)))
+                    var ridge = Path()
+                    ridge.move(to: CGPoint(x: 8, y: 22))
+                    ridge.addLine(to: CGPoint(x: 45, y: 46))
+                    ridge.addLine(to: CGPoint(x: 8, y: 46))
+                    screen.fill(ridge, with: .color(ink.opacity(0.26)))
+                    var slope = Path()
+                    slope.move(to: CGPoint(x: 56, y: 16))
+                    slope.addLine(to: CGPoint(x: 10, y: 46))
+                    slope.addLine(to: CGPoint(x: 56, y: 46))
+                    screen.fill(slope, with: .color(ink.opacity(0.46)))
+                }
+                context.fill(rect(27, 12, 10, 4, 1.5), with: .color(ink))
+                context.fill(rect(1, 49, 62, 4.5, 2.25), with: .color(ink))
+                context.fill(rect(25, 48, 14, 2.5, 1.25), with: .color(paper.opacity(0.65)))
+            } else {
+                var body = Path()
+                body.move(to: CGPoint(x: 2, y: 38))
+                body.addLine(to: CGPoint(x: 10, y: 16))
+                body.addQuadCurve(to: CGPoint(x: 16, y: 12), control: CGPoint(x: 11.5, y: 12))
+                body.addLine(to: CGPoint(x: 48, y: 12))
+                body.addQuadCurve(to: CGPoint(x: 54, y: 16), control: CGPoint(x: 52.5, y: 12))
+                body.addLine(to: CGPoint(x: 62, y: 38))
+                body.addLine(to: CGPoint(x: 62, y: 44))
+                body.addLine(to: CGPoint(x: 2, y: 44))
+                body.closeSubpath()
+                context.fill(body, with: .color(ink.opacity(scheme == .dark ? 0.46 : 0.32)))
+                context.fill(rect(2, 34, 60, 18, 6), with: .color(ink))
+                context.fill(rect(10, 41, 4, 4, 2), with: .color(paper))
+                context.fill(rect(39, 40.5, 15, 5, 2.5), with: .color(paper))
+            }
+        }
+    }
+}
+
 // MARK: - Logo mark
 
-/// The Mirror mark: two glass bands crossing in an X over a dimmer horizontal bow, joined by a light at the center.
+/// The Mirror mark: two crossing bands over a horizontal bow.
 /// Geometry shared with scripts/make-icon.swift (1000 × 770 design space).
 enum MarkGeometry {
     static let size = CGSize(width: 1000, height: 770)
     static let bands: [[CGPoint]] = [
-        [CGPoint(x: 190, y: 75), CGPoint(x: 800, y: 495), CGPoint(x: 800, y: 690), CGPoint(x: 190, y: 270)],
-        [CGPoint(x: 800, y: 75), CGPoint(x: 800, y: 270), CGPoint(x: 190, y: 690), CGPoint(x: 190, y: 495)],
+        [CGPoint(x: 195, y: 77.5), CGPoint(x: 805, y: 497.5), CGPoint(x: 805, y: 692.5), CGPoint(x: 195, y: 272.5)],
+        [CGPoint(x: 805, y: 77.5), CGPoint(x: 805, y: 272.5), CGPoint(x: 195, y: 692.5), CGPoint(x: 195, y: 497.5)],
     ]
     static let bows: [[CGPoint]] = [
-        [CGPoint(x: 70, y: 245), CGPoint(x: 540, y: 395), CGPoint(x: 70, y: 545)],
-        [CGPoint(x: 930, y: 245), CGPoint(x: 930, y: 545), CGPoint(x: 450, y: 395)],
+        [CGPoint(x: 70, y: 235), CGPoint(x: 550, y: 385), CGPoint(x: 70, y: 535)],
+        [CGPoint(x: 930, y: 235), CGPoint(x: 930, y: 535), CGPoint(x: 450, y: 385)],
     ]
-    static let center = CGPoint(x: 495, y: 383)
 
     /// Polygon with rounded corners, in a rect that keeps the design's aspect ratio.
     static func path(_ points: [CGPoint], radius: CGFloat, in rect: CGRect) -> Path {
@@ -170,26 +237,16 @@ private struct MarkShape: Shape {
 
 struct MirrorMark: View {
     var height: CGFloat = 22
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let width = height * MarkGeometry.size.width / MarkGeometry.size.height
-        let stroke = max(1, height * 0.055)
         let ink = MirrorPalette.text
         ZStack {
-            ForEach(0..<2, id: \.self) { i in
-                MarkShape(polygons: [MarkGeometry.bows[i]], radius: 26).fill(ink.opacity(scheme == .dark ? 0.08 : 0.06))
-                MarkShape(polygons: [MarkGeometry.bows[i]], radius: 26).stroke(ink.opacity(0.38), style: StrokeStyle(lineWidth: stroke, lineJoin: .round))
-            }
-            ForEach(0..<2, id: \.self) { i in
-                MarkShape(polygons: [MarkGeometry.bands[i]], radius: 30).fill(MirrorPalette.canvas.opacity(0.55))
-                MarkShape(polygons: [MarkGeometry.bands[i]], radius: 30).stroke(ink, style: StrokeStyle(lineWidth: stroke, lineJoin: .round))
-            }
-            RadialGradient(colors: [ink.opacity(0.55), .clear], center: .center, startRadius: 0, endRadius: height * 0.32)
-                .frame(width: height * 0.7, height: height * 0.5)
-                .offset(x: width * (MarkGeometry.center.x / MarkGeometry.size.width - 0.5),
-                        y: height * (MarkGeometry.center.y / MarkGeometry.size.height - 0.5))
-                .blendMode(scheme == .dark ? .plusLighter : .normal)
+            MarkShape(polygons: MarkGeometry.bows, radius: 26).fill(ink.opacity(0.42))
+            MarkShape(polygons: MarkGeometry.bands, radius: 30).fill(ink.opacity(0.82))
+            MarkShape(polygons: [MarkGeometry.bands[0]], radius: 30)
+                .fill(ink)
+                .clipShape(MarkShape(polygons: [MarkGeometry.bands[1]], radius: 30))
         }
         .frame(width: width, height: height)
         .accessibilityHidden(true)

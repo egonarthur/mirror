@@ -150,7 +150,7 @@ struct DevicesView: View {
     private func overview(_ device: DeviceSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
-                MirrorGlyph(.drive, size: 34, lineWidth: 1.2).foregroundStyle(MirrorPalette.text)
+                MirrorGlyph(.drive, size: 34).foregroundStyle(MirrorPalette.text)
                     .opacity(device.isConnected ? 1 : 0.5)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.volume?.name ?? device.name).font(.system(size: 17, weight: .semibold)).tracking(-0.4)

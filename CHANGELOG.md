@@ -2,6 +2,16 @@
 
 Os relatórios citados nas versões antigas (`docs/reports/`) foram removidos na 1.3.5 e continuam disponíveis no histórico do Git.
 
+## 1.6.8 — 2026-12-21 (ícones de origem e destino)
+
+- A Visão geral mostra o Mac com as diagonais da marca na tela e o dispositivo externo como
+  um SSD horizontal. A barra lateral e as listas usam uma versão simplificada do mesmo SSD.
+
+## 1.6.7 — 2026-12-21 (identidade visual)
+
+- O ícone do Dock e a marca no app usam faixas sólidas e um losango central, sem efeito de vidro.
+- O instalador exibe a marca e a instrução no cabeçalho, com uma seta entre o Mirror e a pasta Aplicativos.
+
 ## 1.6.6 — 2026-12-21 (transição entre abas)
 
 - O destaque da barra lateral desliza por trás dos ícones e dos títulos. O realce ao passar

@@ -75,7 +75,7 @@ ditto "$APP" "$STAGE/Mirror.app"
 ln -s /Applications "$STAGE/Applications"
 cp "$APP/Contents/Resources/AppIcon.icns" "$STAGE/.VolumeIcon.icns"
 mkdir "$STAGE/.background"
-swift scripts/make-dmg-background.swift "$STAGE/.background/install.tiff"
+swift scripts/make-dmg-background.swift "$STAGE/.background/install.tiff" "$STAGE/.VolumeIcon.icns"
 
 echo "› Criando a imagem…"
 hdiutil create -quiet -volname "Mirror" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$WORK/rw.dmg"
@@ -100,7 +100,7 @@ on run argv
         set current view of installerWindow to icon view
         set toolbar visible of installerWindow to false
         set statusbar visible of installerWindow to false
-        set bounds of installerWindow to {160, 120, 700, 383}
+        set bounds of installerWindow to {160, 120, 720, 468}
         tell icon view options of installerWindow
             set arrangement to not arranged
             set icon size to 96
@@ -108,8 +108,8 @@ on run argv
             set background picture to artwork
         end tell
         set extension hidden of item "Mirror.app" of folder volumeRoot to true
-        set position of item "Mirror.app" of folder volumeRoot to {135, 89}
-        set position of item "Applications" of folder volumeRoot to {405, 89}
+        set position of item "Mirror.app" of folder volumeRoot to {140, 185}
+        set position of item "Applications" of folder volumeRoot to {420, 185}
         -- Keep packaging artwork out of view even when Finder shows hidden items.
         set position of item ".background" of folder volumeRoot to {720, 89}
         update folder volumeRoot
